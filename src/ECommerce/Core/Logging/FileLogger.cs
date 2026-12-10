@@ -15,6 +15,24 @@ public sealed class FileLogger : ILogger, IDisposable
     public FileLogger(string filePath, ILogFormatter? formatter = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(filePath);
+        filePath = filePath.Trim();
+        if (filePath.Length >= 2 && filePath[0] == '"' && filePath[^1] == '"')
+        {
+            filePath = filePath[1..^1];
+        }
+
+        if (string.IsNullOrWhiteSpace(filePath))
+        {
+            throw new ArgumentException("Имя файла логирования не может быть пустым.", nameof(filePath));
+        }
+
+        if (Directory.Exists(filePath))
+        {
+            throw new ArgumentException(
+                $"Путь '{filePath}' является каталогом. Для file укажите полный путь к файлу, например '{Path.Combine(filePath, "shop.log")}'.",
+                nameof(filePath));
+        }
+
         FilePath = filePath;
         _formatter = formatter ?? new TextFormatter();
         _writer = new StreamWriter(filePath, append: true, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false))

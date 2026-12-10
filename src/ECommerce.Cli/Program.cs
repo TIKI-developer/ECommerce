@@ -32,7 +32,7 @@ internal class Program
                 var command = chain.Create(input);
                 Console.WriteLine(facade.Execute(command, input));
             }
-            catch (Exception exception) when (exception is FormatException or ArgumentException or InvalidOperationException or KeyNotFoundException)
+            catch (Exception exception) when (exception is FormatException or ArgumentException or InvalidOperationException or KeyNotFoundException or IOException or UnauthorizedAccessException)
             {
                 facade.LogError(exception);
                 Console.WriteLine($"Ошибка: {exception.Message}");
