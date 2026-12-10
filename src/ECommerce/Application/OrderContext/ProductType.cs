@@ -2,23 +2,18 @@
 
 namespace ECommerce.Application.OrderContext
 {
-    public class ProductType
+public sealed class ProductType
     {
-        private string _category;
-        private Weight _baseWeight;
-        private Price _basePrice;
-
-        public string Category => _category;
-        public Weight BaseWeight => _baseWeight;
-        public Price BasePrice => _basePrice;
-        public static Dictionary<string, ProductType> Types { get; private set; } = [];
+    public string Category { get; }
+    public Weight BaseWeight { get; }
+    public Price BasePrice { get; }
 
         private ProductType(string category, Weight baseWeight, Price basePrice)
         {
-            _category = category;
-            _baseWeight = baseWeight;
-            _basePrice = basePrice;
-            Types.Add(category, this);
+        ArgumentException.ThrowIfNullOrWhiteSpace(category);
+        Category = category;
+        BaseWeight = Weight.Create(baseWeight.Value, baseWeight.Measure);
+        BasePrice = Price.Create(basePrice.Value, basePrice.Currency);
         }
 
         public static ProductType Create(string category, Weight baseWeight, Price basePrice)
@@ -26,9 +21,5 @@ namespace ECommerce.Application.OrderContext
             return new ProductType(category, baseWeight, basePrice);
         }
 
-        public static ProductType GetType(string category)
-        {
-            return Types[category];
-        }
     }
 }

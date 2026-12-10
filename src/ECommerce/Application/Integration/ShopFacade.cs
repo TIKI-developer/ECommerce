@@ -9,7 +9,7 @@ using ECommerce.Shared.ValueObjects;
 
 namespace ECommerce.Application.Integration;
 
-public sealed class ShopFacade
+public sealed class ShopFacade : IDisposable
 {
     private readonly ShopMediator _mediator;
     private readonly Warehouse _warehouse;
@@ -18,11 +18,14 @@ public sealed class ShopFacade
 
     public ShopFacade(Warehouse warehouse, OrderManager orders, ILogger? logger = null)
     {
+        ArgumentNullException.ThrowIfNull(warehouse);
+        ArgumentNullException.ThrowIfNull(orders);
         _warehouse = warehouse;
         _orders = orders;
-        _mediator = new ShopMediator(warehouse, orders);
         _logger = logger as LoggingProxy ?? new LoggingProxy(logger);
-        LoggingFacade.Logger = _logger;
+        _warehouse.SetLogger(_logger);
+        _orders.SetLogger(_logger);
+        _mediator = new ShopMediator(warehouse, orders, _logger);
     }
 
     public Warehouse Warehouse => _warehouse;
@@ -32,45 +35,37 @@ public sealed class ShopFacade
 
     public void AddProduct(Product product)
     {
-        _warehouse.AddProduct(product);
+        _mediator.AddProduct(product);
     }
+
+    public void AddWarehouse(string name, int capacity) => _mediator.AddWarehouse(name, capacity);
 
     public void RemoveProduct(ProductId id)
     {
-        if (_mediator.IsReserved(id))
-        {
-            throw new InvalidOperationException("Нельзя удалить товар, зарезервированный активным заказом.");
-        }
-
-        _warehouse.RemoveById(id);
+        _mediator.RemoveProduct(id);
     }
 
     public void ChangePrice(ProductId id, Price price)
     {
-        var product = _warehouse.FindById(id);
-        var oldPrice = product.Price;
-        product.SetPrice(price);
-        _logger.Log(LogEvent.Info("PRICE", $"{product.Name}: {oldPrice} -> {product.Price}"));
+        var productName = _warehouse.FindById(id).Name;
+        var oldPrice = _mediator.ChangePrice(id, price);
+        _logger.Log(LogEvent.Info("PRICE", $"{productName}: {oldPrice} -> {price}"));
     }
 
     public void ChangeQuantity(ProductId id, int delta)
     {
-        var product = _warehouse.FindById(id);
-        if (delta > 0)
-        {
-            product.Quantity.Increment(delta);
-        }
-        else if (delta < 0)
-        {
-            product.Quantity.Decrement(Math.Abs(delta));
-        }
-        _logger.Log(LogEvent.Info("WAREHOUSE", $"Product {product.Name} quantity changed by {delta}, stock={product.Quantity.Value}"));
+        var productName = _warehouse.FindById(id).Name;
+        var quantity = _mediator.ChangeQuantity(id, delta);
+        _logger.Log(LogEvent.Info("WAREHOUSE", $"Product {productName} quantity changed by {delta}, stock={quantity}"));
     }
 
     public void Transfer(ProductId id, Warehouse target)
     {
-        _warehouse.TransferTo(id, target);
+        _mediator.TransferProduct(id, target);
     }
+
+    public void TransferProduct(ProductId id, string targetWarehouse) =>
+        _mediator.TransferProduct(id, targetWarehouse);
 
     public Order CreateOrder(string customer, IReadOnlyCollection<OrderLineRequest> lines,
         IDelivery delivery, IDiscount? discount = null, string region = "Default")
@@ -116,10 +111,14 @@ public sealed class ShopFacade
     public void SetFormat(string format) => _logger.SetFormatterFromString(format);
     public void LogError(Exception exception) => _logger.Log(LogEvent.Error("ERROR", exception.Message));
 
-    public string ShowProducts() => string.Join(Environment.NewLine, _warehouse.Select(product => product.ToString()));
+    public string ShowProducts(string warehouseName = "main") => string.Join(
+        Environment.NewLine,
+        _mediator.GetWarehouse(warehouseName).Select(product => product.ToString()));
 
     public string ShowOrders() => string.Join(Environment.NewLine,
         _orders.Orders.Select(order => $"{order.Id}: {order.Customer}, {order.Status}, {order.TotalPrice}"));
 
     public string ShowStatistics() => _orders.ToString();
+
+    public void Dispose() => _logger.Dispose();
 }

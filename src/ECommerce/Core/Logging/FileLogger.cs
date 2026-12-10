@@ -61,9 +61,15 @@ public sealed class FileLogger : ILogger, IDisposable
                 return;
             }
 
-            _writer?.Dispose();
-            _writer = null;
-            _disposed = true;
+            try
+            {
+                _writer?.Dispose();
+            }
+            finally
+            {
+                _writer = null;
+                _disposed = true;
+            }
         }
 
         GC.SuppressFinalize(this);

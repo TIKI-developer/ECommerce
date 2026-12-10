@@ -11,20 +11,30 @@ public sealed class ProductInputHandler : ShopInputHandler
     {
         var tokens = request.Tokens;
         if (request.Verb.Equals("add", StringComparison.OrdinalIgnoreCase) &&
+            tokens.Count == 4 && tokens[1].Equals("warehouse", StringComparison.OrdinalIgnoreCase))
+        {
+            var reader = new ArgumentReader(request, 2);
+            var name = reader.ReadString("name");
+            var capacity = reader.ReadInt("capacity");
+            reader.EnsureEnd("add warehouse <name> <capacity>");
+            return new AddWarehouseCommand(name, capacity);
+        }
+
+        if (request.Verb.Equals("add", StringComparison.OrdinalIgnoreCase) &&
             tokens.Count >= 2 && tokens[1].Equals("product", StringComparison.OrdinalIgnoreCase))
         {
             if (tokens.Count != 7)
             {
-                throw Invalid(request, "add product <kind> \"name\" <price-rubles> <quantity> <weight-kg>");
+                throw Invalid(request, "add product <kind> \"name\" <price-kopecks> <quantity> <weight-kg>");
             }
 
             var reader = new ArgumentReader(request, 2);
             var kind = reader.ReadString("kind");
             var name = reader.ReadString("name");
-            var price = reader.ReadDecimal("price-rubles");
+            var price = reader.ReadDecimal("price-kopecks");
             var quantity = reader.ReadInt("quantity");
             var weight = reader.ReadDecimal("weight-kg");
-            reader.EnsureEnd("add product <kind> \"name\" <price-rubles> <quantity> <weight-kg>");
+            reader.EnsureEnd("add product <kind> \"name\" <price-kopecks> <quantity> <weight-kg>");
             return new AddProductCommand(kind, name, price, quantity, weight);
         }
 
@@ -32,35 +42,41 @@ public sealed class ProductInputHandler : ShopInputHandler
         {
             var reader = new ArgumentReader(request, 2);
             var id = new ProductId(reader.ReadInt("productId"));
-            var value = reader.ReadString(tokens[1].Equals("price", StringComparison.OrdinalIgnoreCase) ? "price-rubles" : "delta");
-            reader.EnsureEnd("change price|quantity <productId> <value>");
             if (tokens[1].Equals("price", StringComparison.OrdinalIgnoreCase))
             {
-                return new ChangePriceCommand(id, Shared.ValueObjects.Price.Create(ParseDecimal(value, request, "price-rubles")));
+                var price = reader.ReadDecimal("price-kopecks");
+                reader.EnsureEnd("change price <productId> <price-kopecks>");
+                return new ChangePriceCommand(id, Shared.ValueObjects.Price.Create(price / 100m));
             }
 
             if (tokens[1].Equals("quantity", StringComparison.OrdinalIgnoreCase))
             {
-                return new ChangeQuantityCommand(id, ParseInt(value, request, "delta"));
+                var delta = reader.ReadInt("delta");
+                reader.EnsureEnd("change quantity <productId> <delta>");
+                return new ChangeQuantityCommand(id, delta);
             }
         }
 
         if (request.Verb.Equals("remove", StringComparison.OrdinalIgnoreCase) && tokens.Count == 3 &&
             tokens[1].Equals("product", StringComparison.OrdinalIgnoreCase))
         {
-            return new RemoveProductCommand(new ProductId(ParseInt(tokens[2], request, "productId")));
+            var reader = new ArgumentReader(request, 2);
+            var id = new ProductId(reader.ReadInt("productId"));
+            reader.EnsureEnd("remove product <productId>");
+            return new RemoveProductCommand(id);
         }
 
-        throw Invalid(request, "add product ..., change price|quantity ..., remove product <productId>");
+        if (request.Verb.Equals("transfer", StringComparison.OrdinalIgnoreCase) && tokens.Count == 4 &&
+            tokens[1].Equals("product", StringComparison.OrdinalIgnoreCase))
+        {
+            var reader = new ArgumentReader(request, 2);
+            var id = new ProductId(reader.ReadInt("productId"));
+            var targetWarehouse = reader.ReadString("warehouse");
+            reader.EnsureEnd("transfer product <productId> <warehouse>");
+            return new TransferProductCommand(id, targetWarehouse);
+        }
+
+        throw Invalid(request, "add product|warehouse ..., change price|quantity ..., remove product <productId>, transfer product <productId> <warehouse>");
     }
 
-    private static decimal ParseDecimal(string value, CommandLine request, string name) =>
-        decimal.TryParse(value, System.Globalization.NumberStyles.Number, System.Globalization.CultureInfo.InvariantCulture, out var result)
-            ? result
-            : throw Invalid(request, $"... <{name}>", $"аргумент {name} должен быть десятичным числом");
-
-    private static int ParseInt(string value, CommandLine request, string name) =>
-        int.TryParse(value, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var result)
-            ? result
-            : throw Invalid(request, $"... <{name}>", $"аргумент {name} должен быть целым числом");
 }

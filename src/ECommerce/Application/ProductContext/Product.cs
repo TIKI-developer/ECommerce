@@ -2,7 +2,7 @@
 
 namespace ECommerce.Application.ProductContext;
 
-public abstract class Product
+public abstract class Product : IProduct
 {
     public ProductId Id { get; }
     public string Name { get; private set; }
@@ -51,6 +51,8 @@ public abstract class Product
     }
 
     public abstract Product Clone();
+
+    IProduct IProduct.Clone() => Clone();
 
     public override string ToString()
     {

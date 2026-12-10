@@ -16,21 +16,24 @@ namespace ECommerce.Application.OrderContext
         private readonly List<ProductItem> _products;
         private readonly DeliveryProxy _delivery;
         private OrderStatus _orderStatus;
-        private readonly ICollection<IDiscount> _discounts;
+        private readonly List<IDiscount> _discounts;
         private readonly ICollection<IObserverCustom<OrderStatusChanged>> _observers;
+        private ILogger _logger;
 
         public OrderId Id => _id;
         public string Customer => _customer;
         public string Region => _region;
-        public IReadOnlyCollection<ProductItem> Items => _products;
+        public IReadOnlyCollection<ProductItem> Items =>
+            Array.AsReadOnly(_products.Select(product => product.Clone()).ToArray());
 
         public IDelivery Delivery
         {
             get => _delivery;
             set
             {
+                ArgumentNullException.ThrowIfNull(value);
                 _delivery.RealDelivery = value;
-                LoggingFacade.Order($"Order {Id}: delivery -> {value.GetType().Name} (region {value.Region})");
+                _logger.Log(LogEvent.Info("ORDER", $"Order {Id}: delivery -> {value.GetType().Name} (region {value.Region})"));
             }
         }
 
@@ -50,15 +53,16 @@ namespace ECommerce.Application.OrderContext
                         $"Нельзя изменить статус заказа с {_orderStatus} на {value}.");
                 }
 
-                LoggingFacade.Order($"Order {Id}: status {_orderStatus} -> {value}");
+                var previousStatus = _orderStatus;
+                _orderStatus = value;
+                _logger.Log(LogEvent.Info("ORDER", $"Order {Id}: status {previousStatus} -> {value}"));
                 Notify(new OrderStatusChanged
                 {
                     Id = Id,
-                    OldStatus = _orderStatus,
+                    OldStatus = previousStatus,
                     NewStatus = value,
                     CreatedAt = DateTime.UtcNow
                 });
-                _orderStatus = value;
             }
         }
 
@@ -68,48 +72,23 @@ namespace ECommerce.Application.OrderContext
                 * p.Quantity.Value),
             WeightMeasure.Kilogram);
 
-        public Price ProductsPrice
-        {
-            get
-            {
-                var raw = Items
-                    .Select(item => item.TotalPrice)
-                    .DefaultIfEmpty(Price.Create(0))
-                    .Aggregate((left, right) => left + right);
-                var percent = _discounts.OfType<PercentDiscount>().Sum(d => d.Percentage);
-                var multiplier = Math.Clamp(1m - (decimal)percent / 100m, 0m, 1m);
-                return raw * multiplier;
-            }
-        }
+        public Price ProductsPrice => CalculateProductsPrice();
 
-        public Price DeliveryPrice
-        {
-            get
-            {
-                var deliveryPrice = Delivery.GetCost(this);
+        public Price DeliveryPrice => CalculateDiscounts().DeliveryPrice;
 
-                return _discounts.OfType<FreeDeliveryDiscount>().Any()
-                    ? Price.Create(0, deliveryPrice.Currency)
-                    : deliveryPrice;
-            }
-        }
+        public Price TotalPrice => CalculateDiscounts().TotalPrice;
 
-        public Price TotalPrice => ProductsPrice + DeliveryPrice;
-
-        public bool HasCashback => _discounts.OfType<CashbackDiscount>().Any();
-
-        public Price Cashback => TotalPrice *
-            ((decimal)_discounts.OfType<CashbackDiscount>()
-                .Sum(d => d.Percentage) / 100m);
+        public Price Cashback => CalculateDiscounts().Cashback;
 
         private Order(OrderId id, string customer, string region,
-                      ICollection<ProductItem> products, IDelivery delivery)
+                      ICollection<ProductItem> products, IDelivery delivery, ILogger? logger = null)
         {
+            _logger = logger ?? new ConsoleLogger();
             _id = id;
             _customer = customer;
             _region = region;
-            _products = [.. products];
-            _delivery = new DeliveryProxy(delivery);
+            _products = [.. products.Select(product => product.Clone())];
+            _delivery = new DeliveryProxy(delivery, _logger);
             _orderStatus = OrderStatus.Pending;
             _discounts = [];
             _observers = [];
@@ -118,10 +97,11 @@ namespace ECommerce.Application.OrderContext
         public Order(Order other)
         {
             _id = other._id;
+            _logger = other._logger;
             _customer = other._customer;
             _region = other._region;
-            _products = [.. other._products];
-            _delivery = new DeliveryProxy(other._delivery.RealDelivery);
+            _products = [.. other._products.Select(product => product.Clone())];
+            _delivery = new DeliveryProxy(other._delivery.RealDelivery, _logger);
             _orderStatus = other._orderStatus;
             _discounts = [.. other._discounts];
             _observers = [];
@@ -132,44 +112,101 @@ namespace ECommerce.Application.OrderContext
         public static Order Create(string customer,
                                    ICollection<ProductItem> products,
                                    IDelivery delivery,
-                                   string region = "Default")
-            => new(OrderId.Create(), customer, region, products, delivery);
-
-        public void RegisterDiscount(IDiscount discount)
+                                   string region = "Default",
+                                   ILogger? logger = null)
         {
+            ArgumentException.ThrowIfNullOrWhiteSpace(customer);
+            ArgumentException.ThrowIfNullOrWhiteSpace(region);
+            ArgumentNullException.ThrowIfNull(products);
+            ArgumentNullException.ThrowIfNull(delivery);
+
+            if (products.Count == 0)
+            {
+                throw new ArgumentException("Заказ должен содержать хотя бы одну позицию.", nameof(products));
+            }
+
+            if (products.Any(product => product is null))
+            {
+                throw new ArgumentException("Заказ не может содержать пустую позицию.", nameof(products));
+            }
+
+            return new Order(OrderId.Create(), customer, region, products, delivery, logger);
+        }
+
+        public bool RegisterDiscount(IDiscount discount)
+        {
+            ArgumentNullException.ThrowIfNull(discount);
+
+            if (_discounts.Contains(discount))
+            {
+                return false;
+            }
+
             _discounts.Add(discount);
-            LoggingFacade.Discount($"Order {Id}: registered {discount.GetType().Name}");
+            _logger.Log(LogEvent.Info("DISCOUNT", $"Order {Id}: registered {discount.GetType().Name}"));
+            return true;
         }
 
         public void AddItem(ProductItem product)
         {
-            _products.Add(product);
-            LoggingFacade.Order($"Order {Id}: AddItem {product.Id} (qty {product.Quantity.Value})");
+            ArgumentNullException.ThrowIfNull(product);
+            _products.Add(product.Clone());
+            _logger.Log(LogEvent.Info("ORDER", $"Order {Id}: AddItem {product}"));
         }
 
         public void RemoveItem(ProductItem product)
         {
-            _products.Remove(product);
-            LoggingFacade.Order($"Order {Id}: RemoveItem {product.Id}");
+            ArgumentNullException.ThrowIfNull(product);
+            _products.RemoveAll(existing => existing.Id == product.Id);
+            _logger.Log(LogEvent.Info("ORDER", $"Order {Id}: RemoveItem {product}"));
         }
 
-        public void Subscribe(IObserverCustom<OrderStatusChanged> observer) => _observers.Add(observer);
+        public void Subscribe(IObserverCustom<OrderStatusChanged> observer)
+        {
+            ArgumentNullException.ThrowIfNull(observer);
+            if (!_observers.Contains(observer))
+            {
+                _observers.Add(observer);
+            }
+        }
         public void Unsubscribe(IObserverCustom<OrderStatusChanged> observer) => _observers.Remove(observer);
 
         public void Notify(OrderStatusChanged @event)
         {
-            foreach (var observer in _observers)
-                observer.OnEvent(@event);
+            List<Exception>? errors = null;
+            foreach (var observer in _observers.ToArray())
+            {
+                try
+                {
+                    observer.OnEvent(@event);
+                }
+                catch (Exception exception)
+                {
+                    (errors ??= []).Add(exception);
+                }
+            }
+
+            if (errors is not null)
+            {
+                throw new AggregateException("Не удалось уведомить всех наблюдателей заказа.", errors);
+            }
         }
 
         public void SetDelivery(IDelivery delivery)
         {
-            _delivery.RealDelivery = delivery;
+            Delivery = delivery;
+        }
+
+        internal void SetLogger(ILogger logger)
+        {
+            ArgumentNullException.ThrowIfNull(logger);
+            _logger = logger;
+            _delivery.SetLogger(logger);
         }
 
         public static Order operator +(Order order, IDiscount discount)
         {
-            LoggingFacade.Discount($"Order {order.Id} + {discount.GetType().Name}");
+            order._logger.Log(LogEvent.Info("DISCOUNT", $"Order {order.Id} + {discount.GetType().Name}"));
             discount.Apply(order);
             return order;
         }
@@ -191,8 +228,45 @@ namespace ECommerce.Application.OrderContext
             {
                 (OrderStatus.Pending, OrderStatus.Paid or OrderStatus.Cancelled) => true,
                 (OrderStatus.Paid, OrderStatus.Shipped or OrderStatus.Cancelled) => true,
-                (OrderStatus.Shipped, OrderStatus.Delivered or OrderStatus.Cancelled) => true,
+                (OrderStatus.Shipped, OrderStatus.Delivered) => true,
                 _ => false
             };
+
+        private DiscountCalculation CalculateDiscounts()
+        {
+            var productsPrice = CalculateRawProductsPrice();
+            return ApplyDiscountStrategies(
+                new DiscountCalculation(productsPrice, _delivery.GetCost(this)));
+        }
+
+        private Price CalculateProductsPrice()
+        {
+            var productsPrice = CalculateRawProductsPrice();
+            return ApplyDiscountStrategies(
+                new DiscountCalculation(productsPrice, Price.Create(0, productsPrice.Currency)))
+                .ProductsPrice;
+        }
+
+        private Price CalculateRawProductsPrice()
+        {
+            var currency = _products.Count == 0
+                ? Currency.RUB
+                : _products[0].TotalPrice.Currency;
+            return _products
+                .Select(item => item.TotalPrice)
+                .DefaultIfEmpty(Price.Create(0, currency))
+                .Aggregate((left, right) => left + right);
+        }
+
+        private DiscountCalculation ApplyDiscountStrategies(DiscountCalculation calculation)
+        {
+            foreach (var discount in _discounts)
+            {
+                calculation = discount.Apply(calculation);
+            }
+
+            return calculation;
+        }
+
     }
 }

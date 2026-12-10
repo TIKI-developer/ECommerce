@@ -7,10 +7,14 @@ namespace ECommerce.Application.OrderContext
 {
     public class OrderManager : IObserverCustom<OrderStatusChanged>
     {
-        private readonly ICollection<Order> _orders = [];
-        private readonly HashSet<string> _customers = [];
-        private readonly Dictionary<string, decimal> _bonuses = [];
+        private readonly List<Order> _orders = [];
+        private readonly HashSet<string> _customers = new(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, decimal> _bonuses = new(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<OrderId, OrderStatus> _lastStatuses = [];
+        private readonly Dictionary<OrderId, decimal> _paidAmounts = [];
+        private readonly Dictionary<OrderId, decimal> _paidCashbacks = [];
         private readonly int _maxActiveOrders;
+        private ILogger _logger;
         private decimal _turnover;
         private int _activeOrderCount;
 
@@ -20,63 +24,86 @@ namespace ECommerce.Application.OrderContext
         public int MaxActiveOrders => _maxActiveOrders;
         public IReadOnlyCollection<Order> Orders => _orders.ToList().AsReadOnly();
 
-        public OrderManager(int maxActiveOrders = 10) => _maxActiveOrders = maxActiveOrders;
+        public OrderManager(int maxActiveOrders = 10, ILogger? logger = null)
+        {
+            ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxActiveOrders);
+            _maxActiveOrders = maxActiveOrders;
+            _logger = logger ?? new ConsoleLogger();
+        }
 
-        public static OrderManager Create(int maxActiveOrders = 10)
-            => new(maxActiveOrders);
+        public static OrderManager Create(int maxActiveOrders = 10, ILogger? logger = null)
+            => new(maxActiveOrders, logger);
+
+        internal void SetLogger(ILogger logger)
+        {
+            ArgumentNullException.ThrowIfNull(logger);
+            _logger = logger;
+            foreach (var order in _orders)
+            {
+                order.SetLogger(logger);
+            }
+        }
 
         public decimal GetBonus(string customer) => _bonuses.GetValueOrDefault(customer);
 
         public void OnEvent(OrderStatusChanged @event)
         {
-            var order = _orders.FirstOrDefault(o => o.Id == @event.Id)
-                ?? throw new Exception("Order doesn't exist");
+            var order = GetOrderById(@event.Id);
+            if (order.Status != @event.NewStatus ||
+                !_lastStatuses.TryGetValue(@event.Id, out var currentStatus) ||
+                currentStatus != @event.OldStatus)
+            {
+                return;
+            }
 
-            LoggingFacade.Manager(
-                $"OnEvent order {order.Id}: {@event.OldStatus} -> {@event.NewStatus}");
-            LoggingFacade.Logger.Log(LogEvent.Info(
-                "ORDER", $"Order #{order.Id}: status changed from {@event.OldStatus} to {@event.NewStatus}"));
+            _lastStatuses[@event.Id] = @event.NewStatus;
 
             switch (@event.NewStatus)
             {
                 case OrderStatus.Delivered:
                     _activeOrderCount--;
-                    LoggingFacade.Manager($"  active orders: {_activeOrderCount}");
+                    _paidAmounts.Remove(order.Id);
+                    _paidCashbacks.Remove(order.Id);
+                    Log($"Active orders: {_activeOrderCount}");
                     break;
 
                 case OrderStatus.Paid:
-                    _turnover += order.TotalPrice.Value;
-                    if (order.HasCashback)
+                    var total = order.TotalPrice.Value;
+                    var cashback = order.Cashback.Value;
+                    _paidAmounts[order.Id] = total;
+                    _paidCashbacks[order.Id] = cashback;
+                    _turnover += total;
+                    if (cashback > 0)
                     {
-                        var bonus = order.Cashback.Value;
-                        _bonuses[order.Customer] =
-                            _bonuses.GetValueOrDefault(order.Customer) + bonus;
-                        LoggingFacade.Manager(
-                            $"  cashback +{bonus} to '{order.Customer}' " +
+                        _bonuses[order.Customer] = _bonuses.GetValueOrDefault(order.Customer) + cashback;
+                        Log(
+                            $"  cashback +{cashback} to '{order.Customer}' " +
                             $"(balance={_bonuses[order.Customer]})");
                     }
-                    LoggingFacade.Manager($"  turnover: {_turnover}");
+                    Log($"Turnover: {_turnover}");
                     break;
 
                 case OrderStatus.Cancelled:
                     _activeOrderCount--;
-                    if (@event.OldStatus is OrderStatus.Paid or OrderStatus.Shipped)
+                    if (@event.OldStatus == OrderStatus.Paid && _paidAmounts.Remove(order.Id, out var paidAmount))
                     {
-                        _turnover -= order.TotalPrice.Value;
-                        if (order.HasCashback)
+                        _turnover -= paidAmount;
+                        if (_paidCashbacks.Remove(order.Id, out var cashbackAmount) && cashbackAmount > 0)
                         {
-                            var bonus = order.Cashback.Value;
                             _bonuses[order.Customer] =
-                                Math.Max(0m, _bonuses.GetValueOrDefault(order.Customer) - bonus);
-                            LoggingFacade.Manager(
-                                $"  cashback rollback -{bonus} from '{order.Customer}' " +
+                                Math.Max(0m, _bonuses.GetValueOrDefault(order.Customer) - cashbackAmount);
+                            Log(
+                                $"  cashback rollback -{cashbackAmount} from '{order.Customer}' " +
                                 $"(balance={_bonuses[order.Customer]})");
                         }
                     }
-                    LoggingFacade.Manager(
+                    Log(
                         $"  active orders: {_activeOrderCount}, turnover: {_turnover}");
                     break;
             }
+
+            _logger.Log(LogEvent.Info(
+                "ORDER", $"Status changed {order}: {@event.OldStatus} -> {@event.NewStatus}"));
         }
 
         public Order CreateOrder(string customer,
@@ -86,34 +113,34 @@ namespace ECommerce.Application.OrderContext
         {
             if (_activeOrderCount >= _maxActiveOrders)
             {
-                LoggingFacade.Manager(
-                    $"CreateOrder rejected: max active orders ({_maxActiveOrders}) reached");
+                Log($"CreateOrder rejected: max active orders ({_maxActiveOrders}) reached");
                 throw new InvalidOperationException(
                     $"Max active orders ({_maxActiveOrders}) reached");
             }
 
-            var order = Order.Create(customer, products, delivery, region);
+            var order = Order.Create(customer, products, delivery, region, _logger);
             order.Subscribe(this);
             _orders.Add(order);
+            _lastStatuses.Add(order.Id, order.Status);
             _customers.Add(customer);
             _activeOrderCount++;
 
-            LoggingFacade.Manager(
-                $"CreateOrder {order.Id} for '{customer}' region='{region}' " +
-                $"(active={_activeOrderCount}, total customers={_customers.Count})");
-            LoggingFacade.Logger.Log(LogEvent.Info(
-                "ORDER", $"Order #{order.Id} created, status={order.Status}"));
+            _logger.Log(LogEvent.Info(
+                "ORDER", $"Order created (active={_activeOrderCount}, customers={_customers.Count}): {order}"));
 
             return order;
         }
 
-        public Order GetOrderById(OrderId id)
-            => _orders.First(o => o.Id == id);
+        public Order GetOrderById(OrderId id) =>
+            _orders.FirstOrDefault(order => order.Id == id)
+            ?? throw new KeyNotFoundException($"Заказ с идентификатором {id} не найден.");
 
         public override string ToString() =>
             $"{GetType().Name}" +
             $"\nActiveOrderCount: {ActiveOrderCount}/{MaxActiveOrders}" +
             $"\nTurnover: {Turnover}" +
             $"\nCustomers: {CustomerCount}";
+
+        private void Log(string message) => _logger.Log(LogEvent.Info("MANAGER", message));
     }
 }

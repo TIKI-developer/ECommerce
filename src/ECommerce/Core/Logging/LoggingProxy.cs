@@ -20,13 +20,13 @@ public sealed class LoggingProxy : ILogger, IDisposable
     public void Log(LogEvent entry)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        _currentLogger.Write(_formatter.Format(entry));
+        WriteFormatted(_formatter.Format(entry));
     }
 
     public void Write(string formattedEntry)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        _currentLogger.Write(formattedEntry);
+        WriteFormatted(formattedEntry);
     }
 
     public void SetLogger(ILogger logger)
@@ -38,11 +38,7 @@ public sealed class LoggingProxy : ILogger, IDisposable
             return;
         }
 
-        if (_currentLogger is IDisposable disposable)
-        {
-            disposable.Dispose();
-        }
-
+        DisposeTarget(_currentLogger);
         _currentLogger = logger;
     }
 
@@ -75,12 +71,47 @@ public sealed class LoggingProxy : ILogger, IDisposable
             return;
         }
 
-        if (_currentLogger is IDisposable disposable)
+        _disposed = true;
+        try
+        {
+            DisposeTarget(_currentLogger);
+        }
+        finally
+        {
+            GC.SuppressFinalize(this);
+        }
+    }
+
+    private void WriteFormatted(string formattedEntry)
+    {
+        try
+        {
+            _currentLogger.Write(formattedEntry);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            var failedLogger = _currentLogger;
+            _currentLogger = new ConsoleLogger();
+            Console.Error.WriteLine($"Не удалось записать лог в текущую цель: {exception.Message}");
+            DisposeTarget(failedLogger);
+            _currentLogger.Write(formattedEntry);
+        }
+    }
+
+    private static void DisposeTarget(ILogger logger)
+    {
+        if (logger is not IDisposable disposable)
+        {
+            return;
+        }
+
+        try
         {
             disposable.Dispose();
         }
-
-        _disposed = true;
-        GC.SuppressFinalize(this);
+        catch (Exception exception)
+        {
+            Console.Error.WriteLine($"Не удалось закрыть цель логирования: {exception.Message}");
+        }
     }
 }

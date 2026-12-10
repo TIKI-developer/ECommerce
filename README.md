@@ -35,6 +35,9 @@
 ```text
 help
 add product smartphone "Учебный телефон" 50000 3 0.3
+add warehouse reserve 100
+transfer product <productId> reserve
+show warehouse reserve
 show products
 change price <productId> <price-kopecks>
 change quantity <productId> <signed-delta>

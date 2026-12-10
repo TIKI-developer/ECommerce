@@ -8,7 +8,7 @@ namespace ECommerce.Application.DiscountContext
 
         public PercentDiscount(float percentage)
         {
-            if (percentage < 0 || percentage > 100)
+            if (!float.IsFinite(percentage) || percentage < 0 || percentage > 100)
             {
                 throw new ArgumentOutOfRangeException(
                     nameof(percentage)
@@ -22,5 +22,11 @@ namespace ECommerce.Application.DiscountContext
         {
             order.RegisterDiscount(this);
         }
+
+        public DiscountCalculation Apply(DiscountCalculation calculation) =>
+            calculation with
+            {
+                ProductDiscountPercentage = calculation.ProductDiscountPercentage + (decimal)Percentage
+            };
     }
 }

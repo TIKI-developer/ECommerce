@@ -1,4 +1,5 @@
 ﻿using ECommerce.Application.OrderContext;
+using ECommerce.Core.Interfaces;
 using ECommerce.Core.Logging;
 using ECommerce.Shared.ValueObjects;
 
@@ -9,11 +10,19 @@ namespace ECommerce.Application.DeliveryContext
         private readonly Dictionary<DeliveryCacheKey, Price> _costCache = [];
         private readonly Dictionary<DeliveryCacheKey, bool> _availabilityCache = [];
         private IDelivery _realDelivery;
+        private ILogger _logger;
 
-        public DeliveryProxy(IDelivery realDelivery)
+        public DeliveryProxy(IDelivery realDelivery, ILogger? logger = null)
         {
             ArgumentNullException.ThrowIfNull(realDelivery);
             _realDelivery = realDelivery;
+            _logger = logger ?? new ConsoleLogger();
+        }
+
+        internal void SetLogger(ILogger logger)
+        {
+            ArgumentNullException.ThrowIfNull(logger);
+            _logger = logger;
         }
 
         public IDelivery RealDelivery
@@ -32,28 +41,34 @@ namespace ECommerce.Application.DeliveryContext
 
         public Price GetCost(Order order)
         {
+            ArgumentNullException.ThrowIfNull(order);
             var key = CreateCacheKey(order);
 
             if (_costCache.TryGetValue(key, out var cachedCost))
             {
-                LoggingFacade.Delivery($"DeliveryProxy.GetCost cache hit(order={order.Id})");
+                Log($"DeliveryProxy.GetCost cache hit(order={order.Id})");
                 return cachedCost;
             }
 
-            LoggingFacade.Delivery($"DeliveryProxy.GetCost(order={order.Id}) -> {RealDelivery.GetType().Name}");
+            Log($"DeliveryProxy.GetCost(order={order.Id}) -> {RealDelivery.GetType().Name}");
             var cost = RealDelivery.GetCost(order);
+            RemoveStaleEntries(_costCache, key);
             _costCache[key] = cost;
             return cost;
         }
 
         public Interval<DateTime> GetEstimatedTime()
-            => RealDelivery.GetEstimatedTime();
+        {
+            Log($"DeliveryProxy.GetEstimatedTime -> {RealDelivery.GetType().Name}");
+            return RealDelivery.GetEstimatedTime();
+        }
 
         public bool IsAvailable(Order order)
         {
+            ArgumentNullException.ThrowIfNull(order);
             if (!string.Equals(RealDelivery.Region, order.Region, StringComparison.OrdinalIgnoreCase))
             {
-                LoggingFacade.Delivery(
+                Log(
                     $"DeliveryProxy.IsAvailable: region mismatch " +
                     $"'{RealDelivery.Region}' vs order '{order.Region}' -> false");
                 return false;
@@ -63,13 +78,14 @@ namespace ECommerce.Application.DeliveryContext
 
             if (_availabilityCache.TryGetValue(key, out var cachedAvailability))
             {
-                LoggingFacade.Delivery($"DeliveryProxy.IsAvailable cache hit(order={order.Id})");
+                Log($"DeliveryProxy.IsAvailable cache hit(order={order.Id})");
                 return cachedAvailability;
             }
 
             var result = RealDelivery.IsAvailable(order);
+            RemoveStaleEntries(_availabilityCache, key);
             _availabilityCache[key] = result;
-            LoggingFacade.Delivery(
+            Log(
                 $"DeliveryProxy.IsAvailable(order={order.Id}, {RealDelivery.GetType().Name}) -> {result}");
             return result;
         }
@@ -83,13 +99,32 @@ namespace ECommerce.Application.DeliveryContext
         private DeliveryCacheKey CreateCacheKey(Order order) => new(
             order.Id,
             RealDelivery.GetType(),
-            RealDelivery.Region,
-            order.TotalWeight.Value);
+            RealDelivery.Region.ToUpperInvariant(),
+            order.TotalWeight.Value,
+            order.ProductsPrice.Value,
+            string.Join('|', order.Items.Select(item =>
+                $"{item.Id.Value}:{item.Quantity.Value}:{item.TotalPrice.Value}:{item.Weight.Value}:{item.Weight.Measure}")));
+
+        private void Log(string message) => _logger.Log(LogEvent.Info("DELIVERY", message));
+
+        private static void RemoveStaleEntries<TValue>(
+            Dictionary<DeliveryCacheKey, TValue> cache,
+            DeliveryCacheKey currentKey)
+        {
+            foreach (var key in cache.Keys
+                         .Where(key => key.OrderId == currentKey.OrderId && key != currentKey)
+                         .ToArray())
+            {
+                cache.Remove(key);
+            }
+        }
 
         private readonly record struct DeliveryCacheKey(
             OrderId OrderId,
             Type DeliveryType,
             string Region,
-            decimal WeightKilograms);
+            decimal WeightKilograms,
+            decimal ProductsPrice,
+            string ItemsSignature);
     }
 }

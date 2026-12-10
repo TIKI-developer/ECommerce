@@ -3,6 +3,8 @@ using ECommerce.Application.DeliveryContext;
 using ECommerce.Application.OrderContext;
 using ECommerce.Application.ProductContext;
 using ECommerce.Application.WarehouseContext;
+using ECommerce.Core.Interfaces;
+using ECommerce.Core.Logging;
 using ECommerce.Shared.ValueObjects;
 
 namespace ECommerce.Application.Integration;
@@ -13,13 +15,88 @@ public sealed class ShopMediator
 {
     private readonly Warehouse _warehouse;
     private readonly OrderManager _orderManager;
+    private readonly ILogger _logger;
+    private readonly Dictionary<string, Warehouse> _warehouses = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<OrderId, List<(Product Product, int Quantity)>> _reservations = [];
 
-    public ShopMediator(Warehouse warehouse, OrderManager orderManager)
+    public ShopMediator(Warehouse warehouse, OrderManager orderManager, ILogger? logger = null)
     {
+        ArgumentNullException.ThrowIfNull(warehouse);
+        ArgumentNullException.ThrowIfNull(orderManager);
         _warehouse = warehouse;
         _orderManager = orderManager;
+        _logger = logger ?? new ConsoleLogger();
+        _warehouses.Add("main", warehouse);
     }
+
+    public Warehouse GetWarehouse(string name)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        name = name.Trim();
+        return _warehouses.TryGetValue(name, out var warehouse)
+            ? warehouse
+            : throw new KeyNotFoundException($"Склад '{name}' не найден.");
+    }
+
+    public void AddWarehouse(string name, int capacity)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        name = name.Trim();
+        if (_warehouses.ContainsKey(name))
+        {
+            throw new InvalidOperationException($"Склад '{name}' уже существует.");
+        }
+
+        var warehouse = Warehouse.Create([], capacity, _logger);
+        _warehouses.Add(name, warehouse);
+        _logger.Log(LogEvent.Info("WAREHOUSE", $"Warehouse created: {warehouse}"));
+    }
+
+    public void AddProduct(Product product) => _warehouse.AddProduct(product);
+
+    public void RemoveProduct(ProductId id)
+    {
+        EnsureNotReserved(id);
+        _warehouse.RemoveById(id);
+    }
+
+    public Price ChangePrice(ProductId id, Price price)
+    {
+        var product = _warehouse.FindById(id);
+        var previousPrice = product.Price;
+        product.SetPrice(price);
+        return previousPrice;
+    }
+
+    public int ChangeQuantity(ProductId id, int delta)
+    {
+        EnsureNotReserved(id);
+        var product = _warehouse.FindById(id);
+        if (delta > 0)
+        {
+            product.Quantity.Increment(delta);
+        }
+        else if (delta < 0)
+        {
+            if (delta == int.MinValue)
+            {
+                throw new ArgumentOutOfRangeException(nameof(delta));
+            }
+
+            product.Quantity.Decrement(-delta);
+        }
+
+        return product.Quantity.Value;
+    }
+
+    public void TransferProduct(ProductId id, Warehouse target)
+    {
+        EnsureNotReserved(id);
+        _warehouse.TransferTo(id, target);
+    }
+
+    public void TransferProduct(ProductId id, string targetWarehouse) =>
+        TransferProduct(id, GetWarehouse(targetWarehouse));
 
     public void Deliver(OrderId orderId)
     {
@@ -41,6 +118,8 @@ public sealed class ShopMediator
         IDelivery delivery, IDiscount? discount, string region)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(customer);
+        ArgumentException.ThrowIfNullOrWhiteSpace(region);
+        ArgumentNullException.ThrowIfNull(lines);
         ArgumentNullException.ThrowIfNull(delivery);
         if (lines.Count == 0)
         {
@@ -70,26 +149,29 @@ public sealed class ShopMediator
             selected.Add((product, line.Quantity));
         }
 
-        foreach (var item in selected)
-        {
-            item.Product.Quantity.Decrement(item.Quantity);
-        }
-
-        var restored = false;
+        var reservation = new List<(Product Product, int Quantity)>();
+        Order? order = null;
+        var committed = false;
         try
         {
+            foreach (var item in selected)
+            {
+                item.Product.Quantity.Decrement(item.Quantity);
+                reservation.Add(item);
+            }
+
             var items = selected.Select(item =>
             {
-                var type = GetOrCreateProductType(item.Product);
+                var type = ProductType.Create(
+                    $"{item.Product.Category}:{item.Product.Id}",
+                    item.Product.Weight,
+                    item.Product.Price);
                 return ProductItem.Create(item.Product.Id, Quantity.Create(item.Quantity), item.Product.Price, type);
             }).ToList();
 
-            var order = _orderManager.CreateOrder(customer, items, delivery, region);
+            order = _orderManager.CreateOrder(customer, items, delivery, region);
             if (!order.Delivery.IsAvailable(order))
             {
-                Restore(selected);
-                restored = true;
-                order.Status = OrderStatus.Cancelled;
                 throw new InvalidOperationException("Выбранная доставка недоступна для заказа.");
             }
 
@@ -98,17 +180,36 @@ public sealed class ShopMediator
                 order.RegisterDiscount(discount);
             }
 
-            _reservations[order.Id] = selected;
+            _reservations.Add(order.Id, reservation);
+            committed = true;
             return order;
         }
         catch
         {
-            if (!restored)
+            if (!committed)
             {
-                Restore(selected);
+                Restore(reservation);
+                CancelFailedOrder(order);
             }
 
             throw;
+        }
+    }
+
+    private void CancelFailedOrder(Order? order)
+    {
+        if (order is null || order.Status != OrderStatus.Pending)
+        {
+            return;
+        }
+
+        try
+        {
+            order.Status = OrderStatus.Cancelled;
+        }
+        catch (Exception exception)
+        {
+            _logger.Log(LogEvent.Error("ERROR", exception.Message));
         }
     }
 
@@ -152,28 +253,31 @@ public sealed class ShopMediator
             throw new InvalidOperationException("Отменить отправленный заказ нельзя.");
         }
 
-        order.Status = OrderStatus.Cancelled;
-        if (_reservations.Remove(order.Id, out var reservation))
+        try
         {
-            Restore(reservation);
+            order.Status = OrderStatus.Cancelled;
+        }
+        finally
+        {
+            if (order.Status == OrderStatus.Cancelled && _reservations.Remove(order.Id, out var reservation))
+            {
+                Restore(reservation);
+            }
         }
     }
 
     public bool IsReserved(ProductId productId) =>
         _reservations.Values.Any(lines => lines.Any(line => line.Product.Id == productId));
 
-    public Order GetOrder(OrderId id) => _orderManager.GetOrderById(id);
-
-    private static ProductType GetOrCreateProductType(Product product)
+    private void EnsureNotReserved(ProductId productId)
     {
-        var category = $"{product.Category}:{product.Id}";
-        if (ProductType.Types.TryGetValue(category, out var existing))
+        if (IsReserved(productId))
         {
-            return existing;
+            throw new InvalidOperationException("Нельзя изменить товар, зарезервированный активным заказом.");
         }
-
-        return ProductType.Create(category, product.Weight, product.Price);
     }
+
+    public Order GetOrder(OrderId id) => _orderManager.GetOrderById(id);
 
     private static void Restore(IEnumerable<(Product Product, int Quantity)> reservation)
     {

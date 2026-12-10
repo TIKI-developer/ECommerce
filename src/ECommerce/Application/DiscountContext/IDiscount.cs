@@ -2,7 +2,7 @@
 
 namespace ECommerce.Application.DiscountContext
 {
-    public interface IDiscount
+    public interface IDiscount : IDiscountStrategy
     {
         void Apply(Order order);
     }

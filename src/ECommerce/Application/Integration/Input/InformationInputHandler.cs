@@ -13,6 +13,12 @@ public sealed class InformationInputHandler : ShopInputHandler
             return new HelpCommand();
         }
 
+        if (request.Verb.Equals("show", StringComparison.OrdinalIgnoreCase) && request.Tokens.Count == 3 &&
+            request.Tokens[1].Equals("warehouse", StringComparison.OrdinalIgnoreCase))
+        {
+            return new ShowProductsCommand(request.Tokens[2]);
+        }
+
         if (request.Verb.Equals("show", StringComparison.OrdinalIgnoreCase) && request.Tokens.Count == 2)
         {
             return request.Tokens[1].ToLowerInvariant() switch

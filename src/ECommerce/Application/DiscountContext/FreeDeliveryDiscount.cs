@@ -8,5 +8,8 @@ namespace ECommerce.Application.DiscountContext
         {
             order.RegisterDiscount(this);
         }
+
+        public DiscountCalculation Apply(DiscountCalculation calculation) =>
+            calculation with { IsDeliveryFree = true };
     }
 }

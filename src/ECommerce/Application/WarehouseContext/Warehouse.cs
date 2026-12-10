@@ -1,5 +1,6 @@
 ﻿using ECommerce.Application.ProductContext;
 using ECommerce.Shared.ValueObjects;
+using ECommerce.Core.Interfaces;
 using ECommerce.Core.Logging;
 using System.Collections;
 
@@ -9,6 +10,7 @@ namespace ECommerce.Application.WarehouseContext
     {
         private readonly List<Product> _products;
         private readonly int _maxSize;
+        private ILogger _logger;
 
         public IReadOnlyList<Product> Products =>
             _products.Select(product => product.Clone()).ToList();
@@ -16,11 +18,12 @@ namespace ECommerce.Application.WarehouseContext
         public int MaxSize => _maxSize;
         public int Count => _products.Count;
 
-        private Warehouse(ICollection<Product> products, int maxSize)
+        private Warehouse(ICollection<Product> products, int maxSize, ILogger? logger = null)
         {
             ValidateProducts(products, maxSize);
             _products = [.. products.Select(product => product.Clone())];
             _maxSize = maxSize;
+            _logger = logger ?? new ConsoleLogger();
         }
 
         private Warehouse(Warehouse other)
@@ -29,12 +32,19 @@ namespace ECommerce.Application.WarehouseContext
 
             _maxSize = other.MaxSize;
             _products = [.. other._products.Select(product => product.Clone())];
+            _logger = other._logger;
         }
 
-        public static Warehouse Create(ICollection<Product> products, int maxSize)
+        public static Warehouse Create(ICollection<Product> products, int maxSize, ILogger? logger = null)
         {
             ArgumentNullException.ThrowIfNull(products);
-            return new Warehouse(products, maxSize);
+            return new Warehouse(products, maxSize, logger);
+        }
+
+        internal void SetLogger(ILogger logger)
+        {
+            ArgumentNullException.ThrowIfNull(logger);
+            _logger = logger;
         }
 
         public void AddProduct(Product product)
@@ -53,8 +63,7 @@ namespace ECommerce.Application.WarehouseContext
             }
 
             _products.Add(product.Clone());
-            LoggingFacade.Logger.Log(LogEvent.Info(
-                "WAREHOUSE", $"Product {product.Name} received, stock={product.Quantity.Value}"));
+            _logger.Log(LogEvent.Info("WAREHOUSE", $"Product received: {product}"));
         }
 
         public void RemoveById(ProductId id)
@@ -63,7 +72,7 @@ namespace ECommerce.Application.WarehouseContext
                 ?? throw new KeyNotFoundException($"Товар с идентификатором {id} не найден.");
 
             _products.Remove(product);
-            LoggingFacade.Logger.Log(LogEvent.Info("WAREHOUSE", $"Product {product.Name} removed"));
+            _logger.Log(LogEvent.Info("WAREHOUSE", $"Product removed: {product}"));
         }
 
         public void RemoveByIndex(int index)
@@ -71,7 +80,9 @@ namespace ECommerce.Application.WarehouseContext
             ArgumentOutOfRangeException.ThrowIfNegative(index);
             ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(index, CurrentSize);
 
-            _products.Remove(_products[index]);
+            var product = _products[index];
+            _products.RemoveAt(index);
+            _logger.Log(LogEvent.Info("WAREHOUSE", $"Product removed: {product}"));
         }
 
         public Product FindById(ProductId id)
@@ -84,7 +95,10 @@ namespace ECommerce.Application.WarehouseContext
 
         public ICollection<Product> FindByCategory(ProductCategory category)
         {
-            var products = _products.Where(p => p.Category == category).ToList();
+            var products = _products
+                .Where(product => product.Category == category)
+                .Select(product => product.Clone())
+                .ToList();
 
             return products;
         }
@@ -97,14 +111,17 @@ namespace ECommerce.Application.WarehouseContext
                     "Границы диапазона должны быть в одной валюте.");
             }
 
-            var products = _products.Where(p => p.Price > minPrice && p.Price < maxPrice).ToList();
+            var products = _products
+                .Where(product => product.Price > minPrice && product.Price < maxPrice)
+                .Select(product => product.Clone())
+                .ToList();
 
             return products;
         }
 
         public Product Begin()
         {
-            return _products.FirstOrDefault()
+            return _products.FirstOrDefault()?.Clone()
                 ?? throw new InvalidOperationException("Нельзя получить первый товар пустого склада.");
         }
 
@@ -134,15 +151,15 @@ namespace ECommerce.Application.WarehouseContext
                 throw new InvalidOperationException("Target warehouse capacity exceeded.");
             }
 
+            var transferredProduct = product.Clone();
             _products.Remove(product);
-            other._products.Add(product);
-            LoggingFacade.Logger.Log(LogEvent.Info(
-                "WAREHOUSE", $"Product {product.Id} moved to another warehouse"));
+            other._products.Add(transferredProduct);
+            _logger.Log(LogEvent.Info("WAREHOUSE", $"Product moved: {product}"));
         }
 
         public Product End()
         {
-            return _products.LastOrDefault()
+            return _products.LastOrDefault()?.Clone()
                 ?? throw new InvalidOperationException("Нельзя получить последний товар пустого склада.");
         }
 
@@ -153,7 +170,8 @@ namespace ECommerce.Application.WarehouseContext
 
         public IEnumerator<Product> GetEnumerator()
         {
-            return EnumerateSnapshot().GetEnumerator();
+            var snapshot = _products.Select(product => product.Clone()).ToArray();
+            return ((IEnumerable<Product>)snapshot).GetEnumerator();
         }
 
         IEnumerator IEnumerable.GetEnumerator()
@@ -165,16 +183,6 @@ namespace ECommerce.Application.WarehouseContext
             $"{GetType().Name}\n" +
             $"CurrentSize: {CurrentSize}\n" +
             $"MaxSize: {MaxSize}\n";
-
-        private IEnumerable<Product> EnumerateSnapshot()
-        {
-            var snapshot = _products.ToArray();
-
-            foreach (var product in snapshot)
-            {
-                yield return product;
-            }
-        }
 
         private static void ValidateProducts(ICollection<Product> products, int maxSize)
         {
