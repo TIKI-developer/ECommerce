@@ -21,6 +21,22 @@ public sealed class ShopMediator
         _orderManager = orderManager;
     }
 
+    public void Deliver(OrderId orderId)
+    {
+        var order = GetOrder(orderId);
+        if (order.Status == OrderStatus.Delivered)
+        {
+            return;
+        }
+
+        if (order.Status != OrderStatus.Shipped)
+        {
+            throw new InvalidOperationException("Подтвердить доставку можно только для отправленного заказа.");
+        }
+
+        order.Status = OrderStatus.Delivered;
+    }
+
     public Order CreateOrder(string customer, IReadOnlyCollection<OrderLineRequest> lines,
         IDelivery delivery, IDiscount? discount, string region)
     {

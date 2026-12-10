@@ -1,6 +1,9 @@
 ﻿using ECommerce.Application.Integration;
+using ECommerce.Application.Integration.Input;
 using ECommerce.Application.OrderContext;
 using ECommerce.Application.WarehouseContext;
+using ECommerce.Core.Chain;
+using ECommerce.Core.Errors;
 
 namespace ECommerce.Cli;
 
@@ -10,12 +13,11 @@ internal class Program
     {
         var warehouse = Warehouse.Create([], 100);
         var facade = new ShopFacade(warehouse, OrderManager.Create());
-        var chain = new CommandChain([
-            new LoggingCommandHandler(),
-            new ProductCommandHandler(),
-            new OrderCommandHandler(),
-            new InformationCommandHandler()
-        ]);
+        var parser = new ShopCommandParser(HandlerChain.Build<ECommerce.Core.Parsing.CommandLine, IShopCommand>(
+            new LoggingInputHandler(),
+            new ProductInputHandler(),
+            new OrderInputHandler(),
+            new InformationInputHandler()));
 
         Console.WriteLine("Магазин и склад. Введите help для списка команд, exit для выхода.");
         while (true)
@@ -29,13 +31,28 @@ internal class Program
 
             try
             {
-                var command = chain.Create(input);
+                var command = parser.Parse(input);
                 Console.WriteLine(facade.Execute(command, input));
             }
-            catch (Exception exception) when (exception is FormatException or ArgumentException or InvalidOperationException or KeyNotFoundException or IOException or UnauthorizedAccessException)
+            catch (UnknownCommandException exception)
             {
                 facade.LogError(exception);
-                Console.WriteLine($"Ошибка: {exception.Message}");
+                Console.WriteLine(exception.Message);
+            }
+            catch (InvalidCommandArgumentsException exception)
+            {
+                facade.LogError(exception);
+                Console.WriteLine(exception.Message);
+            }
+            catch (Exception exception) when (exception is ArgumentException or InvalidOperationException or KeyNotFoundException or IOException or UnauthorizedAccessException)
+            {
+                facade.LogError(exception);
+                Console.WriteLine($"Ошибка предметной области: {exception.Message}");
+            }
+            catch (Exception exception)
+            {
+                facade.LogError(exception);
+                Console.WriteLine("Внутренняя ошибка. Подробности записаны в лог.");
             }
         }
     }

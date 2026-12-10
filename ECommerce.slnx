@@ -1,8 +1,11 @@
-<Solution>
-  <Folder Name="/Элементы решения/">
+﻿<Solution>
+  <Folder Name="/Р­Р»РµРјРµРЅС‚С‹ СЂРµС€РµРЅРёСЏ/">
     <File Path="README.md" />
   </Folder>
   <Project Path="src/ECommerce.Cli/ECommerce.Cli.csproj" />
+  <Project Path="src/ECommerce.Core/ECommerce.Core.csproj" />
   <Project Path="src/ECommerce/ECommerce.csproj" />
   <Project Path="tests/ECommerce.Tests/ECommerce.Tests.csproj" Id="734b511f-433b-4be0-9ae1-a78cd20c9f52" />
 </Solution>
+
+

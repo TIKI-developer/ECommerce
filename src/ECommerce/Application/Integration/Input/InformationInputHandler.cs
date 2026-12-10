@@ -1,0 +1,30 @@
+using ECommerce.Core.Parsing;
+
+namespace ECommerce.Application.Integration.Input;
+
+public sealed class InformationInputHandler : ShopInputHandler
+{
+    protected override bool CanHandle(CommandLine request) => request.Verb.ToLowerInvariant() is "help" or "show";
+
+    protected override IShopCommand Process(CommandLine request)
+    {
+        if (request.Verb.Equals("help", StringComparison.OrdinalIgnoreCase) && request.Tokens.Count == 1)
+        {
+            return new HelpCommand();
+        }
+
+        if (request.Verb.Equals("show", StringComparison.OrdinalIgnoreCase) && request.Tokens.Count == 2)
+        {
+            return request.Tokens[1].ToLowerInvariant() switch
+            {
+                "products" or "warehouse" => new ShowProductsCommand(),
+                "orders" => new ShowOrdersCommand(),
+                "statistics" => new ShowStatisticsCommand(),
+                "settings" => new ShowSettingsCommand(),
+                _ => throw Invalid(request, "show products|warehouse|orders|statistics|settings")
+            };
+        }
+
+        throw Invalid(request, "help | show products|warehouse|orders|statistics|settings");
+    }
+}

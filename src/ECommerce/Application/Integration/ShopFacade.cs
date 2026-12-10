@@ -97,6 +97,14 @@ public sealed class ShopFacade
         _logger.Log(LogEvent.Info("ORDER", $"Order #{id} cancelled"));
     }
 
+    public void DeliverOrder(OrderId id)
+    {
+        _mediator.Deliver(id);
+        _logger.Log(LogEvent.Info("ORDER", $"Order #{id} delivered"));
+    }
+
+    public string ShowSettings() => $"logger={_logger.CurrentLogger.GetType().Name}, format={_logger.Formatter.GetType().Name}";
+
     public string Execute(IShopCommand command, string? input = null)
     {
         ArgumentNullException.ThrowIfNull(command);
