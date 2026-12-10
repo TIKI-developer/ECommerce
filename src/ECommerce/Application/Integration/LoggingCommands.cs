@@ -4,9 +4,6 @@ public sealed class LoggingCommandHandler : ICommandHandler
 {
     public bool TryCreate(string input, out IShopCommand? command)
     {
-        // Пути часто передаются в кавычках (особенно абсолютные пути с пробелами).
-        // Используем тот же tokenizer, что и остальные команды, чтобы кавычки не
-        // попадали в аргумент и не превращались в часть имени файла.
         var tokens = CommandArguments.Tokenize(input);
         command = null;
         if (tokens.Length == 0 || !tokens[0].Equals("set_logger", StringComparison.OrdinalIgnoreCase) &&
