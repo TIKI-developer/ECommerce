@@ -1,0 +1,17 @@
+﻿using ECommerce.Application.ProductContext.Dto;
+
+namespace ECommerce.Application.ProductContext.Factories;
+
+public sealed class BreadFactory : ProductFactory
+{
+    protected override Product CreateProductCore(CreateProductDto dto)
+    {
+        return Bread.Create(
+            name: dto.Name,
+            price: dto.Price,
+            quantity: dto.Quantity,
+            weight: dto.Weight,
+            expirationDate: dto.ExpirationDate,
+            containsGluten: dto.ContainsGluten ?? true);
+    }
+}
