@@ -52,6 +52,25 @@ public sealed class ShopMediator
         _logger.Log(LogEvent.Info("WAREHOUSE", $"Warehouse created: {warehouse}"));
     }
 
+    public void RemoveWarehouse(string name)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        name = name.Trim();
+        if (name.Equals("main", StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidOperationException("Основной склад удалить нельзя.");
+        }
+
+        var warehouse = GetWarehouse(name);
+        if (warehouse.Count != 0)
+        {
+            throw new InvalidOperationException("Нельзя удалить непустой склад.");
+        }
+
+        _warehouses.Remove(name);
+        _logger.Log(LogEvent.Info("WAREHOUSE", $"Warehouse removed: {name}"));
+    }
+
     public void AddProduct(Product product) => _warehouse.AddProduct(product);
 
     public void RemoveProduct(ProductId id)
@@ -96,7 +115,26 @@ public sealed class ShopMediator
     }
 
     public void TransferProduct(ProductId id, string targetWarehouse) =>
-        TransferProduct(id, GetWarehouse(targetWarehouse));
+        TransferProduct(id, "main", targetWarehouse);
+
+    public void TransferProduct(ProductId id, string sourceWarehouse, string targetWarehouse)
+    {
+        EnsureNotReserved(id);
+        GetWarehouse(sourceWarehouse).TransferTo(id, GetWarehouse(targetWarehouse));
+    }
+
+    public string FindWarehouseName(ProductId id)
+    {
+        foreach (var (name, warehouse) in _warehouses)
+        {
+            if (warehouse.Products.Any(product => product.Id == id))
+            {
+                return name;
+            }
+        }
+
+        throw new KeyNotFoundException($"Товар с идентификатором {id} не найден ни на одном складе.");
+    }
 
     public void Deliver(OrderId orderId)
     {

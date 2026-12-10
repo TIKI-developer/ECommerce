@@ -11,6 +11,7 @@ namespace ECommerce.Application.Integration;
 
 public sealed class ShopFacade : IDisposable
 {
+    private readonly Stack<IShopCommand> _undoHistory = [];
     private readonly ShopMediator _mediator;
     private readonly Warehouse _warehouse;
     private readonly OrderManager _orders;
@@ -104,7 +105,30 @@ public sealed class ShopFacade : IDisposable
     {
         ArgumentNullException.ThrowIfNull(command);
         _logger.Log(LogEvent.Info("USER", input ?? command.GetType().Name));
-        return command.Execute(this);
+        var result = command.Execute(this);
+        if (command.CanUndo)
+        {
+            _undoHistory.Push(command);
+        }
+        else if (command.ChangesState)
+        {
+            _undoHistory.Clear();
+        }
+
+        return result;
+    }
+
+    public string Undo()
+    {
+        if (_undoHistory.Count == 0)
+        {
+            return "Нет команд для отмены.";
+        }
+
+        var command = _undoHistory.Peek();
+        command.Undo(this);
+        _undoHistory.Pop();
+        return $"Отменена команда: {command.GetType().Name}";
     }
 
     public void SetLogger(string type, string? filePath = null) => _logger.SetLoggerFromString(type, filePath);

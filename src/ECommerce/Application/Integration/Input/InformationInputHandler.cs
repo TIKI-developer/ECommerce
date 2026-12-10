@@ -4,10 +4,15 @@ namespace ECommerce.Application.Integration.Input;
 
 public sealed class InformationInputHandler : ShopInputHandler
 {
-    protected override bool CanHandle(CommandLine request) => request.Verb.ToLowerInvariant() is "help" or "show";
+    protected override bool CanHandle(CommandLine request) => request.Verb.ToLowerInvariant() is "help" or "show" or "undo";
 
     protected override IShopCommand Process(CommandLine request)
     {
+        if (request.Verb.Equals("undo", StringComparison.OrdinalIgnoreCase) && request.Tokens.Count == 1)
+        {
+            return new UndoCommand();
+        }
+
         if (request.Verb.Equals("help", StringComparison.OrdinalIgnoreCase) && request.Tokens.Count == 1)
         {
             return new HelpCommand();
@@ -31,6 +36,6 @@ public sealed class InformationInputHandler : ShopInputHandler
             };
         }
 
-        throw Invalid(request, "help | show products|warehouse|orders|statistics|settings");
+        throw Invalid(request, "undo | help | show products|warehouse|orders|statistics|settings");
     }
 }

@@ -2,6 +2,8 @@ namespace ECommerce.Application.Integration;
 
 public sealed class SetLoggerCommand(string type, string? filePath) : IShopCommand
 {
+    public bool ChangesState => true;
+
     public string Execute(ShopFacade facade)
     {
         facade.SetLogger(type, filePath);
@@ -11,6 +13,8 @@ public sealed class SetLoggerCommand(string type, string? filePath) : IShopComma
 
 public sealed class SetFormatCommand(string format) : IShopCommand
 {
+    public bool ChangesState => true;
+
     public string Execute(ShopFacade facade)
     {
         facade.SetFormat(format);

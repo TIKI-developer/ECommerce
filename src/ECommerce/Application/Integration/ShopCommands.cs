@@ -10,6 +10,10 @@ namespace ECommerce.Application.Integration;
 
 public sealed class AddProductCommand(string kind, string name, decimal price, int quantity, decimal weight) : IShopCommand
 {
+    private readonly Stack<ProductId> _productIds = [];
+
+    public bool CanUndo => true;
+
     public string Execute(ShopFacade facade)
     {
         var dto = new CreateProductDto
@@ -31,57 +35,130 @@ public sealed class AddProductCommand(string kind, string name, decimal price, i
         };
         var product = factory.CreateProduct(dto);
         facade.AddProduct(product);
+        _productIds.Push(product.Id);
         return $"Товар добавлен: {product.Id}";
+    }
+
+    public void Undo(ShopFacade facade)
+    {
+        var productId = _productIds.Peek();
+        facade.RemoveProduct(productId);
+        _productIds.Pop();
     }
 }
 
 public sealed class AddWarehouseCommand(string name, int capacity) : IShopCommand
 {
+    private readonly Stack<string> _warehouseNames = [];
+
+    public bool CanUndo => true;
+
     public string Execute(ShopFacade facade)
     {
         facade.AddWarehouse(name, capacity);
+        _warehouseNames.Push(name);
         return $"Склад '{name}' создан";
+    }
+
+    public void Undo(ShopFacade facade)
+    {
+        var warehouseName = _warehouseNames.Peek();
+        facade.Mediator.RemoveWarehouse(warehouseName);
+        _warehouseNames.Pop();
     }
 }
 
 public sealed class TransferProductCommand(ProductId id, string targetWarehouse) : IShopCommand
 {
+    private readonly Stack<string> _sourceWarehouses = [];
+
+    public bool CanUndo => true;
+
     public string Execute(ShopFacade facade)
     {
+        var sourceWarehouse = facade.Mediator.FindWarehouseName(id);
         facade.TransferProduct(id, targetWarehouse);
+        _sourceWarehouses.Push(sourceWarehouse);
         return $"Товар {id} перемещён на склад '{targetWarehouse}'";
+    }
+
+    public void Undo(ShopFacade facade)
+    {
+        var sourceWarehouse = _sourceWarehouses.Peek();
+        facade.Mediator.TransferProduct(id, targetWarehouse, sourceWarehouse);
+        _sourceWarehouses.Pop();
     }
 }
 
 public sealed class ChangePriceCommand(ProductId id, Price price) : IShopCommand
 {
+    private readonly Stack<Price> _previousPrices = [];
+
+    public bool CanUndo => true;
+
     public string Execute(ShopFacade facade)
     {
+        var previousPrice = facade.Warehouse.FindById(id).Price;
         facade.ChangePrice(id, price);
+        _previousPrices.Push(previousPrice);
         return $"Цена товара {id} изменена: {price}";
+    }
+
+    public void Undo(ShopFacade facade)
+    {
+        var previousPrice = _previousPrices.Peek();
+        facade.ChangePrice(id, previousPrice);
+        _previousPrices.Pop();
     }
 }
 
 public sealed class ChangeQuantityCommand(ProductId id, int delta) : IShopCommand
 {
+    private readonly Stack<int> _deltas = [];
+
+    public bool CanUndo => true;
+
     public string Execute(ShopFacade facade)
     {
         facade.ChangeQuantity(id, delta);
+        _deltas.Push(delta);
         return $"Остаток товара {id} изменён на {delta}";
+    }
+
+    public void Undo(ShopFacade facade)
+    {
+        var previousDelta = _deltas.Peek();
+        facade.ChangeQuantity(id, checked(-previousDelta));
+        _deltas.Pop();
     }
 }
 
 public sealed class RemoveProductCommand(ProductId id) : IShopCommand
 {
+    private readonly Stack<Product> _products = [];
+
+    public bool CanUndo => true;
+
     public string Execute(ShopFacade facade)
     {
+        var product = facade.Warehouse.FindById(id).Clone();
         facade.RemoveProduct(id);
+        _products.Push(product);
         return $"Товар {id} удалён";
+    }
+
+    public void Undo(ShopFacade facade)
+    {
+        var product = _products.Peek();
+        facade.AddProduct(product);
+        _products.Pop();
     }
 }
 
 public sealed class CreateOrderCommand(string customer, IReadOnlyCollection<OrderLineRequest> lines, string delivery, string region, decimal? discount) : IShopCommand
 {
+    public bool ChangesState => true;
+
     public string Execute(ShopFacade facade)
     {
         IDelivery service = delivery.ToLowerInvariant() switch
@@ -99,6 +176,8 @@ public sealed class CreateOrderCommand(string customer, IReadOnlyCollection<Orde
 
 public sealed class PayCommand(OrderId id) : IShopCommand
 {
+    public bool ChangesState => true;
+
     public string Execute(ShopFacade facade)
     {
         facade.ConfirmPayment(id);
@@ -108,6 +187,8 @@ public sealed class PayCommand(OrderId id) : IShopCommand
 
 public sealed class ShipCommand(OrderId id) : IShopCommand
 {
+    public bool ChangesState => true;
+
     public string Execute(ShopFacade facade)
     {
         facade.ShipOrder(id);
@@ -117,6 +198,8 @@ public sealed class ShipCommand(OrderId id) : IShopCommand
 
 public sealed class CancelCommand(OrderId id) : IShopCommand
 {
+    public bool ChangesState => true;
+
     public string Execute(ShopFacade facade)
     {
         facade.CancelOrder(id);
@@ -139,7 +222,12 @@ public sealed class ShowStatisticsCommand : IShopCommand
     public string Execute(ShopFacade facade) => facade.ShowStatistics();
 }
 
+public sealed class UndoCommand : IShopCommand
+{
+    public string Execute(ShopFacade facade) => facade.Undo();
+}
+
 public sealed class HelpCommand : IShopCommand
 {
-    public string Execute(ShopFacade facade) => "Команды: add product <smartphone|laptop|tshirt|jacket|milk|bread> \"name\" <price-kopecks> <quantity> <weight-kg>; change price <id> <kopecks>; change quantity <id> <delta>; add warehouse <name> <capacity>; transfer product <id> <warehouse>; create order \"customer\" <id>:<qty>... <courier|post|pickup> [region] [percent]; confirm payment <orderId>; ship order <orderId>; deliver order <orderId>; cancel order <orderId>; show products|orders|statistics; set_logger <console|file|null>; set_format <text|json|csv>. Цена — RUB в копейках, масса — кг.";
+    public string Execute(ShopFacade facade) => "Команды: add product <smartphone|laptop|tshirt|jacket|milk|bread> \"name\" <price-kopecks> <quantity> <weight-kg>; change price <id> <kopecks>; change quantity <id> <delta>; add warehouse <name> <capacity>; transfer product <id> <warehouse>; create order \"customer\" <id>:<qty>... <courier|post|pickup> [region] [percent]; confirm payment <orderId>; ship order <orderId>; deliver order <orderId>; cancel order <orderId>; undo; show products|orders|statistics; set_logger <console|file|null>; set_format <text|json|csv>. Цена — RUB в копейках, масса — кг.";
 }

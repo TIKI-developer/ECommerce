@@ -29,6 +29,7 @@ internal sealed class RegressionTest : Test
         TestOrderManagerAndObserver();
         TestDeliveryProxyCache();
         TestMediatorAndCommands();
+        TestCommandUndo();
         TestLogFormattersAndFileLifecycle();
         Console.WriteLine($"Regression checks passed: {_assertions}");
     }
@@ -220,6 +221,73 @@ internal sealed class RegressionTest : Test
         True(((LoggingProxy)facade.Logger).Formatter is JsonFormatter, "format command switches formatter");
         facade.Execute(parser.Parse("set_logger null"), "set_logger null");
         True(((LoggingProxy)facade.Logger).CurrentLogger is NullLogger, "logger command switches target without client changes");
+    }
+
+    private static void TestCommandUndo()
+    {
+        var parser = CreateParser();
+        using var facade = new ShopFacade(
+            Warehouse.Create([], 10, new NullLogger()),
+            OrderManager.Create(5, new NullLogger()),
+            new NullLogger());
+
+        Equal("Нет команд для отмены.", facade.Execute(parser.Parse("undo")), "undo reports empty history");
+
+        var phone = Smartphone.Create(
+            "Undo phone", Price.Create(100), Quantity.Create(3), Weight.Create(1, WeightMeasure.Kilogram));
+        facade.AddProduct(phone);
+        facade.Execute(new ChangePriceCommand(phone.Id, Price.Create(150)));
+        facade.Execute(new ChangeQuantityCommand(phone.Id, 2));
+        facade.Execute(new ShowProductsCommand());
+        facade.Execute(parser.Parse("undo"));
+        Equal(3, facade.Warehouse.FindById(phone.Id).Quantity.Value, "undo reverses the latest quantity change");
+        facade.Execute(parser.Parse("undo"));
+        Equal(100m, facade.Warehouse.FindById(phone.Id).Price.Value, "undo follows LIFO order for price change");
+
+        Throws<InvalidOperationException>(
+            () => facade.Execute(new ChangeQuantityCommand(phone.Id, -100)),
+            "failed command is rejected");
+        Equal("Нет команд для отмены.", facade.Undo(), "failed command is not added to history");
+
+        facade.Execute(new AddProductCommand("bread", "Undo bread", 2500, 2, 0.4m));
+        var addedBreadId = facade.Warehouse.Products.Single(product => product.Name == "Undo bread").Id;
+        facade.Undo();
+        True(facade.Warehouse.Products.All(product => product.Id != addedBreadId), "undo removes a newly added product");
+
+        facade.Execute(new ChangePriceCommand(phone.Id, Price.Create(175)));
+        facade.Execute(new CreateOrderCommand(
+            "Buyer", [new OrderLineRequest(phone.Id, 1)], "pickup", "Default", null));
+        Equal("Нет команд для отмены.", facade.Undo(), "irreversible order creation clears undo history");
+
+        using var transferFacade = new ShopFacade(
+            Warehouse.Create([], 5, new NullLogger()),
+            OrderManager.Create(5, new NullLogger()),
+            new NullLogger());
+        var transferredProduct = Bread.Create(
+            "Transferred bread", Price.Create(10), Quantity.Create(1), Weight.Create(1, WeightMeasure.Kilogram));
+        transferFacade.AddProduct(transferredProduct);
+        transferFacade.Execute(new AddWarehouseCommand("reserve", 2));
+        transferFacade.Execute(new TransferProductCommand(transferredProduct.Id, "reserve"));
+        transferFacade.Undo();
+        Equal(1, transferFacade.Warehouse.Count, "undo returns a transferred product to its source warehouse");
+        transferFacade.Undo();
+        Throws<KeyNotFoundException>(() => transferFacade.Mediator.GetWarehouse("reserve"), "undo removes a created empty warehouse");
+
+        using var constrainedFacade = new ShopFacade(
+            Warehouse.Create([], 1, new NullLogger()),
+            OrderManager.Create(5, new NullLogger()),
+            new NullLogger());
+        var removedProduct = Bread.Create(
+            "Removed bread", Price.Create(10), Quantity.Create(1), Weight.Create(1, WeightMeasure.Kilogram));
+        constrainedFacade.AddProduct(removedProduct);
+        constrainedFacade.Execute(new RemoveProductCommand(removedProduct.Id));
+        var replacement = Bread.Create(
+            "Replacement bread", Price.Create(10), Quantity.Create(1), Weight.Create(1, WeightMeasure.Kilogram));
+        constrainedFacade.AddProduct(replacement);
+        Throws<InvalidOperationException>(() => constrainedFacade.Undo(), "failed undo preserves the history entry");
+        constrainedFacade.RemoveProduct(replacement.Id);
+        constrainedFacade.Undo();
+        Equal(removedProduct.Id, constrainedFacade.Warehouse.Products.Single().Id, "failed undo can be retried");
     }
 
     private static void TestLogFormattersAndFileLifecycle()
