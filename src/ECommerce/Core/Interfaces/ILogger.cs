@@ -1,7 +1,13 @@
-﻿namespace ECommerce.Core.Interfaces
+﻿using ECommerce.Core.Logging;
+
+namespace ECommerce.Core.Interfaces
 {
     public interface ILogger
     {
-        void Log(string source, string message);
+        void Log(LogEvent entry);
+
+        void Log(string source, string message) => Log(LogEvent.Info(source, message));
+
+        void Write(string formattedEntry);
     }
 }

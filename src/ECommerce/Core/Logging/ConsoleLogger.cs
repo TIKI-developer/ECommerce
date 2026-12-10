@@ -1,10 +1,14 @@
 ﻿using ECommerce.Core.Interfaces;
 
-namespace ECommerce.Core.Logging
+namespace ECommerce.Core.Logging;
+
+public sealed class ConsoleLogger : ILogger
 {
-    public sealed class ConsoleLogger : ILogger
-    {
-        public void Log(string source, string message)
-            => Console.WriteLine($"[{DateTime.Now:HH:mm:ss}] [{source,-8}] {message}");
-    }
+    private readonly ILogFormatter _formatter;
+
+    public ConsoleLogger(ILogFormatter? formatter = null) => _formatter = formatter ?? new TextFormatter();
+
+    public void Log(LogEvent entry) => Write(_formatter.Format(entry));
+
+    public void Write(string formattedEntry) => Console.WriteLine(formattedEntry);
 }

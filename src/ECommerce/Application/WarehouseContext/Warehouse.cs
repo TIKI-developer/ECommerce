@@ -1,5 +1,6 @@
 ﻿using ECommerce.Application.ProductContext;
 using ECommerce.Shared.ValueObjects;
+using ECommerce.Core.Logging;
 using System.Collections;
 
 namespace ECommerce.Application.WarehouseContext
@@ -52,6 +53,8 @@ namespace ECommerce.Application.WarehouseContext
             }
 
             _products.Add(product.Clone());
+            LoggingFacade.Logger.Log(LogEvent.Info(
+                "WAREHOUSE", $"Product {product.Name} received, stock={product.Quantity.Value}"));
         }
 
         public void RemoveById(ProductId id)
@@ -60,6 +63,7 @@ namespace ECommerce.Application.WarehouseContext
                 ?? throw new KeyNotFoundException($"Товар с идентификатором {id} не найден.");
 
             _products.Remove(product);
+            LoggingFacade.Logger.Log(LogEvent.Info("WAREHOUSE", $"Product {product.Name} removed"));
         }
 
         public void RemoveByIndex(int index)
@@ -132,6 +136,8 @@ namespace ECommerce.Application.WarehouseContext
 
             _products.Remove(product);
             other._products.Add(product);
+            LoggingFacade.Logger.Log(LogEvent.Info(
+                "WAREHOUSE", $"Product {product.Id} moved to another warehouse"));
         }
 
         public Product End()

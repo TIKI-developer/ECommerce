@@ -11,6 +11,7 @@ internal class Program
         var warehouse = Warehouse.Create([], 100);
         var facade = new ShopFacade(warehouse, OrderManager.Create());
         var chain = new CommandChain([
+            new LoggingCommandHandler(),
             new ProductCommandHandler(),
             new OrderCommandHandler(),
             new InformationCommandHandler()
@@ -29,10 +30,11 @@ internal class Program
             try
             {
                 var command = chain.Create(input);
-                Console.WriteLine(command.Execute(facade));
+                Console.WriteLine(facade.Execute(command, input));
             }
             catch (Exception exception) when (exception is FormatException or ArgumentException or InvalidOperationException or KeyNotFoundException)
             {
+                facade.LogError(exception);
                 Console.WriteLine($"Ошибка: {exception.Message}");
             }
         }

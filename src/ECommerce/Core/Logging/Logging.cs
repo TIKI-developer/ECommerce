@@ -4,7 +4,7 @@ namespace ECommerce.Core.Logging
 {
     public static class LoggingFacade
     {
-        public static ILogger Logger { get; set; } = new ConsoleLogger();
+        public static ILogger Logger { get; set; } = new LoggingProxy();
 
         public static void Order(string message) => Logger.Log("ORDER", message);
         public static void Delivery(string message) => Logger.Log("DELIVERY", message);

@@ -136,7 +136,8 @@ public sealed class InformationCommandHandler : ICommandHandler
         command = tokens.Length switch
         {
             1 when tokens[0].Equals("help", StringComparison.OrdinalIgnoreCase) => new HelpCommand(),
-            2 when tokens[0].Equals("show", StringComparison.OrdinalIgnoreCase) && tokens[1].Equals("products", StringComparison.OrdinalIgnoreCase) => new ShowProductsCommand(),
+            2 when tokens[0].Equals("show", StringComparison.OrdinalIgnoreCase) &&
+                (tokens[1].Equals("products", StringComparison.OrdinalIgnoreCase) || tokens[1].Equals("warehouse", StringComparison.OrdinalIgnoreCase)) => new ShowProductsCommand(),
             2 when tokens[0].Equals("show", StringComparison.OrdinalIgnoreCase) && tokens[1].Equals("orders", StringComparison.OrdinalIgnoreCase) => new ShowOrdersCommand(),
             2 when tokens[0].Equals("show", StringComparison.OrdinalIgnoreCase) && tokens[1].Equals("statistics", StringComparison.OrdinalIgnoreCase) => new ShowStatisticsCommand(),
             _ => null

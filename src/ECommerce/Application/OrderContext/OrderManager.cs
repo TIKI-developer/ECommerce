@@ -34,6 +34,8 @@ namespace ECommerce.Application.OrderContext
 
             LoggingFacade.Manager(
                 $"OnEvent order {order.Id}: {@event.OldStatus} -> {@event.NewStatus}");
+            LoggingFacade.Logger.Log(LogEvent.Info(
+                "ORDER", $"Order #{order.Id}: status changed from {@event.OldStatus} to {@event.NewStatus}"));
 
             switch (@event.NewStatus)
             {
@@ -99,6 +101,8 @@ namespace ECommerce.Application.OrderContext
             LoggingFacade.Manager(
                 $"CreateOrder {order.Id} for '{customer}' region='{region}' " +
                 $"(active={_activeOrderCount}, total customers={_customers.Count})");
+            LoggingFacade.Logger.Log(LogEvent.Info(
+                "ORDER", $"Order #{order.Id} created, status={order.Status}"));
 
             return order;
         }
