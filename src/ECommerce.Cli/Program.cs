@@ -13,7 +13,7 @@ internal class Program
     {
         var warehouse = Warehouse.Create([], 100);
         using var facade = new ShopFacade(warehouse, OrderManager.Create());
-        var parser = new ShopCommandParser(HandlerChain.Build<ECommerce.Core.Parsing.CommandLine, IShopCommand>(
+        var parser = new ShopCommandParser(HandlerChain.Build(
             new LoggingInputHandler(),
             new ProductInputHandler(),
             new OrderInputHandler(),
