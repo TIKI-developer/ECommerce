@@ -8,7 +8,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\src\ECommerce\ECommerce.csproj" />
+    <ProjectReference Include="..\..\src\ECommerce\ECommerce.csproj" />
   </ItemGroup>
 
 </Project>
