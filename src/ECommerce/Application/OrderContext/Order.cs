@@ -23,8 +23,10 @@ namespace ECommerce.Application.OrderContext
         public OrderId Id => _id;
         public string Customer => _customer;
         public string Region => _region;
+        public DateTimeOffset CreatedAt { get; private set; }
         public IReadOnlyCollection<ProductItem> Items =>
             Array.AsReadOnly(_products.Select(product => product.Clone()).ToArray());
+        internal IReadOnlyList<IDiscount> Discounts => _discounts;
 
         public IDelivery Delivery
         {
@@ -90,8 +92,36 @@ namespace ECommerce.Application.OrderContext
             _products = [.. products.Select(product => product.Clone())];
             _delivery = new DeliveryProxy(delivery, _logger);
             _orderStatus = OrderStatus.Pending;
+            CreatedAt = DateTimeOffset.UtcNow;
             _discounts = [];
             _observers = [];
+        }
+
+        internal static Order Restore(
+            OrderId id,
+            string customer,
+            string region,
+            ICollection<ProductItem> products,
+            IDelivery delivery,
+            OrderStatus status,
+            DateTimeOffset createdAt,
+            IEnumerable<IDiscount> discounts,
+            ILogger logger)
+        {
+            ArgumentNullException.ThrowIfNull(discounts);
+            ArgumentNullException.ThrowIfNull(logger);
+            if (!Enum.IsDefined(status))
+            {
+                throw new ArgumentOutOfRangeException(nameof(status));
+            }
+
+            var order = new Order(id, customer, region, products, delivery, logger)
+            {
+                _orderStatus = status,
+                CreatedAt = createdAt
+            };
+            order._discounts.AddRange(discounts);
+            return order;
         }
 
         public Order(Order other)
@@ -100,6 +130,7 @@ namespace ECommerce.Application.OrderContext
             _logger = other._logger;
             _customer = other._customer;
             _region = other._region;
+            CreatedAt = other.CreatedAt;
             _products = [.. other._products.Select(product => product.Clone())];
             _delivery = new DeliveryProxy(other._delivery.RealDelivery, _logger);
             _orderStatus = other._orderStatus;

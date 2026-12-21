@@ -7,7 +7,7 @@ public sealed class Jacket : Clothing
     public bool IsWaterproof { get; }
     public int WarmthLevel { get; }
 
-    private Jacket(
+    internal Jacket(
         string name,
         Price price,
         Quantity quantity,

@@ -11,9 +11,11 @@ namespace ECommerce.Application.OrderContext
     private readonly ProductType _productType;
 
         public ProductId Id => _id;
-    public Quantity Quantity => _quantity.Clone();
-    public Weight Weight => _productType.BaseWeight;
-    public Price TotalPrice => _currentPrice * _quantity.Value;
+        public Quantity Quantity => _quantity.Clone();
+        public Price PriceAtOrder => _currentPrice;
+        public string Category => _productType.Category;
+        public Weight Weight => _productType.BaseWeight;
+        public Price TotalPrice => _currentPrice * _quantity.Value;
 
         private ProductItem(ProductId id, Quantity quantity, Price price, ProductType productType)
         {
@@ -30,7 +32,7 @@ namespace ECommerce.Application.OrderContext
             return new ProductItem(id, quantity, price, productType);
         }
 
-    public ProductItem Clone() => new(_id, _quantity, _currentPrice, _productType);
+        public ProductItem Clone() => new(_id, _quantity, _currentPrice, _productType);
 
         public override string ToString()
         {

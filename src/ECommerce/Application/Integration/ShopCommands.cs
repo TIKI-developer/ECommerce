@@ -229,5 +229,32 @@ public sealed class UndoCommand : IShopCommand
 
 public sealed class HelpCommand : IShopCommand
 {
-    public string Execute(ShopFacade facade) => "Команды: add product <smartphone|laptop|tshirt|jacket|milk|bread> \"name\" <price-kopecks> <quantity> <weight-kg>; change price <id> <kopecks>; change quantity <id> <delta>; add warehouse <name> <capacity>; transfer product <id> <warehouse>; create order \"customer\" <id>:<qty>... <courier|post|pickup> [region] [percent]; confirm payment <orderId>; ship order <orderId>; deliver order <orderId>; cancel order <orderId>; undo; show products|orders|statistics; set_logger <console|file|null>; set_format <text|json|csv>. Цена — RUB в копейках, масса — кг.";
+    public string Execute(ShopFacade facade) =>
+        """
+        Доступные команды:
+
+        [Товары и склад]
+          add product <smartphone|laptop|tshirt|jacket|milk|bread> "<name>" <price-kopecks> <quantity> <weight-kg>
+          change price <id> <kopecks>
+          change quantity <id> <delta>
+          add warehouse <name> <capacity>
+          transfer product <id> <warehouse>
+
+        [Заказы]
+          create order "<customer>" <id>:<qty>... <courier|post|pickup> [region] [percent]
+          confirm payment <orderId>
+          ship order <orderId>
+          deliver order <orderId>
+          cancel order <orderId>
+
+        [Просмотр и система]
+          show <products|orders|statistics>
+          save <filename>
+          load <filename>
+          undo
+          set_logger <console|file|null>
+          set_format <text|json|csv>
+
+        Примечание: цена указывается в копейках (RUB), масса — в килограммах (кг).
+        """;
 }

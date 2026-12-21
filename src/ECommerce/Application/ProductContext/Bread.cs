@@ -6,7 +6,7 @@ public sealed class Bread : Food
 {
     public bool ContainsGluten { get; }
 
-    private Bread(
+    internal Bread(
         string name,
         Price price,
         Quantity quantity,

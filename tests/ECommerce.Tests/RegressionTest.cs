@@ -5,6 +5,7 @@ using ECommerce.Application.Integration;
 using ECommerce.Application.Integration.Input;
 using ECommerce.Application.OrderContext;
 using ECommerce.Application.OrderContext.Events;
+using ECommerce.Application.Persistence;
 using ECommerce.Application.ProductContext;
 using ECommerce.Application.ProductContext.Dto;
 using ECommerce.Application.ProductContext.Factories;
@@ -29,6 +30,7 @@ internal sealed class RegressionTest : Test
         TestOrderManagerAndObserver();
         TestDeliveryProxyCache();
         TestMediatorAndCommands();
+        TestSerialization();
         TestCommandUndo();
         TestLogFormattersAndFileLifecycle();
         Console.WriteLine($"Regression checks passed: {_assertions}");
@@ -223,6 +225,110 @@ internal sealed class RegressionTest : Test
         True(((LoggingProxy)facade.Logger).CurrentLogger is NullLogger, "logger command switches target without client changes");
     }
 
+    private static void TestSerialization()
+    {
+        var parser = CreateParser();
+        var filename = Path.Combine(Path.GetTempPath(), $"shop-{Guid.NewGuid():N}.sav");
+        var damagedFilename = filename + ".damaged";
+        using var facade = new ShopFacade(
+            Warehouse.Create([], 20, new NullLogger()),
+            OrderManager.Create(5, new NullLogger()),
+            new NullLogger());
+
+        try
+        {
+            var phone = Smartphone.Create(
+                "Snapshot phone", Price.Create(100), Quantity.Create(4), Weight.Create(300, WeightMeasure.Gram),
+                storageGb: 256);
+            var bread = Bread.Create(
+                "Snapshot bread", Price.Create(25), Quantity.Create(6),
+                Weight.Create(400, WeightMeasure.Gram), containsGluten: false);
+            facade.AddProduct(phone);
+            facade.AddProduct(bread);
+            var removedProduct = Milk.Create("Removed product", Price.Create(1), Quantity.Create(1),
+                Weight.Create(1, WeightMeasure.Kilogram));
+            facade.AddProduct(removedProduct);
+            facade.RemoveProduct(removedProduct.Id);
+            facade.AddWarehouse("reserve", 8);
+            facade.TransferProduct(bread.Id, "reserve");
+            var order = facade.CreateOrder("Buyer", [new OrderLineRequest(phone.Id, 1)],
+                new CourierDeliver("Default"), new PercentDiscount(10));
+            order += new CashbackDiscount(5);
+            order += new FreeDeliveryDiscount();
+            facade.ConfirmPayment(order.Id);
+            var turnoverAtPayment = facade.Orders.Turnover;
+            var bonusAtPayment = facade.Orders.GetBonus("Buyer");
+            order += new PercentDiscount(5);
+            var totalPriceAtSave = order.TotalPrice.Value;
+            var snapshot = facade.CreateMemento();
+            Equal(2, snapshot.ProductsData.Count, "snapshot includes catalog entries across warehouses");
+            Equal(2, snapshot.WarehouseStock.Count, "snapshot includes each warehouse stock row");
+            Equal(1, snapshot.OrdersData.Count, "snapshot includes orders");
+            Equal(4, snapshot.ActiveDiscounts.Count, "snapshot includes active order discounts");
+            Equal(5, snapshot.ShopSettings.MaxActiveOrders, "snapshot includes active-order setting");
+            Equal(8, snapshot.ShopSettings.WarehouseCapacities["reserve"], "snapshot includes named warehouse capacity");
+            True(snapshot.ProductIdCounter >= removedProduct.Id.Value, "snapshot preserves product ID high-water mark");
+            True(snapshot.OrderIdCounter >= order.Id.Value, "snapshot preserves order ID high-water mark");
+            True(!string.IsNullOrWhiteSpace(snapshot.Checksum), "snapshot has a deterministic checksum");
+            Equal(snapshot.Checksum, facade.CreateMemento().Checksum, "identical state produces identical checksum");
+            var notifications = 0;
+            facade.StateRestored += (_, _) => notifications++;
+            snapshot.OrdersData[0].Items.Clear();
+            Equal(1, facade.CreateMemento().OrdersData[0].Items.Count, "memento nested data is independent");
+
+            facade.Execute(parser.Parse($"save \"{filename}\""), $"save \"{filename}\"");
+            True(FileValidator.Validate(filename), "saved file passes signature, version, structure and checksum validation");
+            facade.ChangePrice(phone.Id, Price.Create(999));
+            facade.AddProduct(Milk.Create("Temporary milk", Price.Create(50), Quantity.Create(2),
+                Weight.Create(1, WeightMeasure.Kilogram)));
+            facade.Execute(parser.Parse($"load \"{filename}\""), $"load \"{filename}\"");
+
+            Equal(1, notifications, "successful restore notifies process-local observers once");
+            Equal(2, facade.Mediator.Warehouses.Count, "loading restores named warehouses");
+            Equal(typeof(Smartphone), facade.Warehouse.FindById(phone.Id).GetType(), "loading restores concrete product type and ID");
+            Equal(100m, facade.Warehouse.FindById(phone.Id).Price.Value, "loading restores catalog price");
+            Equal(3, facade.Warehouse.FindById(phone.Id).Quantity.Value, "loading restores reserved stock quantity");
+            var restoredBread = facade.Mediator.GetWarehouse("reserve").FindById(bread.Id);
+            Equal(false, ((Bread)restoredBread).ContainsGluten, "loading restores product characteristics");
+            var restoredOrder = facade.Orders.Orders.Single();
+            Equal(order.Id, restoredOrder.Id, "loading preserves order ID");
+            Equal(OrderStatus.Paid, restoredOrder.Status, "loading preserves order status");
+            Equal(totalPriceAtSave, restoredOrder.TotalPrice.Value, "loading restores applied discounts and delivery");
+            Equal(100m, restoredOrder.Items.Single(item => item.Id == phone.Id).PriceAtOrder.Value,
+                "order line preserves its historical price");
+            Equal(turnoverAtPayment, facade.Orders.Turnover, "loading preserves the original payment turnover snapshot");
+            Equal(bonusAtPayment, facade.Orders.GetBonus("Buyer"), "loading preserves the original cashback balance");
+            Equal(1, facade.Orders.ActiveOrderCount, "loading rebuilds active-order accounting");
+            facade.CancelOrder(order.Id);
+            Equal(4, facade.Warehouse.FindById(phone.Id).Quantity.Value,
+                "restored reservation cancellation updates owned warehouse stock");
+            Equal(0m, facade.Orders.Turnover, "restored order observer reverses turnover on cancellation");
+            Equal(0m, facade.Orders.GetBonus("Buyer"), "restored order observer reverses cashback on cancellation");
+
+            var bytes = File.ReadAllBytes(filename);
+            bytes[^1] ^= 1;
+            File.WriteAllBytes(damagedFilename, bytes);
+            True(!FileValidator.Validate(damagedFilename), "modified payload fails checksum validation");
+            facade.ChangePrice(phone.Id, Price.Create(222));
+            Throws<ArgumentException>(() => facade.LoadShop(damagedFilename),
+                "corrupt file is rejected before state replacement");
+            Equal(222m, facade.Warehouse.FindById(phone.Id).Price.Value,
+                "failed load leaves the current model unchanged");
+        }
+        finally
+        {
+            if (File.Exists(filename))
+            {
+                File.Delete(filename);
+            }
+
+            if (File.Exists(damagedFilename))
+            {
+                File.Delete(damagedFilename);
+            }
+        }
+    }
+
     private static void TestCommandUndo()
     {
         var parser = CreateParser();
@@ -360,6 +466,7 @@ internal sealed class RegressionTest : Test
             new LoggingInputHandler(),
             new ProductInputHandler(),
             new OrderInputHandler(),
+            new PersistenceInputHandler(),
             new InformationInputHandler()));
 
     private static ProductItem CreateItem(int quantity, decimal price, decimal weight)

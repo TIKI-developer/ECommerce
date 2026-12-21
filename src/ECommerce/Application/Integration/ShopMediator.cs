@@ -29,6 +29,72 @@ public sealed class ShopMediator
         _warehouses.Add("main", warehouse);
     }
 
+    internal ShopMediator(
+        IReadOnlyDictionary<string, Warehouse> warehouses,
+        OrderManager orderManager,
+        ILogger? logger = null)
+        : this(warehouses.TryGetValue("main", out var main)
+            ? main
+            : throw new ArgumentException("Снимок должен содержать основной склад.", nameof(warehouses)), orderManager, logger)
+    {
+        _warehouses.Clear();
+        foreach (var (name, warehouse) in warehouses)
+        {
+            _warehouses.Add(name, warehouse);
+        }
+    }
+
+    public IReadOnlyDictionary<string, Warehouse> Warehouses =>
+        new Dictionary<string, Warehouse>(_warehouses, StringComparer.OrdinalIgnoreCase);
+
+    internal IEnumerable<(int OrderId, int ProductId, int Quantity)> GetReservationSnapshot() =>
+        _reservations.SelectMany(pair => pair.Value.Select(item =>
+            (pair.Key.Value, item.Product.Id.Value, item.Quantity)));
+
+    internal void RestoreReservations(IEnumerable<(int OrderId, int ProductId, int Quantity)> reservations)
+    {
+        ArgumentNullException.ThrowIfNull(reservations);
+        var restored = new Dictionary<OrderId, List<(Product Product, int Quantity)>>();
+        foreach (var reservation in reservations)
+        {
+            if (reservation.OrderId <= 0 || reservation.ProductId <= 0 || reservation.Quantity <= 0)
+            {
+                throw new ArgumentException("Запись резервирования содержит недопустимое значение.", nameof(reservations));
+            }
+
+            var orderId = OrderId.FromValue(reservation.OrderId);
+            var order = _orderManager.GetOrderById(orderId);
+            if (order.Status == OrderStatus.Cancelled)
+            {
+                throw new ArgumentException("Отменённый заказ не может удерживать остаток.", nameof(reservations));
+            }
+
+            var productId = new ProductId(reservation.ProductId);
+            var product = _warehouses.Values
+                .FirstOrDefault(warehouse => warehouse.Products.Any(candidate => candidate.Id == productId))
+                ?.FindById(productId)
+                ?? throw new ArgumentException($"Для резервирования не найден товар {reservation.ProductId}.", nameof(reservations));
+            if (!restored.TryGetValue(orderId, out var lines))
+            {
+                lines = [];
+                restored.Add(orderId, lines);
+            }
+
+            if (lines.Any(line => line.Product.Id == product.Id))
+            {
+                throw new ArgumentException("В резервировании заказа повторяется товар.", nameof(reservations));
+            }
+
+            lines.Add((product, reservation.Quantity));
+        }
+
+        _reservations.Clear();
+        foreach (var (orderId, lines) in restored)
+        {
+            _reservations.Add(orderId, lines);
+        }
+    }
+
     public Warehouse GetWarehouse(string name)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);

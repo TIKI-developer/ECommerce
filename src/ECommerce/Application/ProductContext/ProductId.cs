@@ -1,14 +1,33 @@
 ﻿namespace ECommerce.Application.ProductContext
 {
-    public readonly struct ProductId(int value)
+    public readonly struct ProductId
     {
-        public int Value { get; } = value;
+        public int Value { get; }
 
         private static int _max;
 
-        public static ProductId Create()
+        internal static int CurrentMax => Volatile.Read(ref _max);
+
+        public ProductId(int value)
         {
-            return new ProductId(++_max);
+            Value = value;
+        }
+
+        public static ProductId Create() => new(Interlocked.Increment(ref _max));
+
+        internal static void EnsureAtLeast(int value)
+        {
+            var current = Volatile.Read(ref _max);
+            while (value > current)
+            {
+                var previous = Interlocked.CompareExchange(ref _max, value, current);
+                if (previous == current)
+                {
+                    break;
+                }
+
+                current = previous;
+            }
         }
 
         public static bool operator ==(ProductId a, ProductId b)

@@ -8,7 +8,7 @@ public sealed class Smartphone : Electronic
     public decimal ScreenSizeInches { get; }
     public int BatteryCapacityMah { get; }
 
-    private Smartphone(
+    internal Smartphone(
         string name,
         Price price,
         Quantity quantity,

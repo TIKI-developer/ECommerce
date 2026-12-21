@@ -6,7 +6,7 @@ public sealed class TShirt : Clothing
 {
     public string SleeveType { get; }
 
-    private TShirt(
+    internal TShirt(
         string name,
         Price price,
         Quantity quantity,

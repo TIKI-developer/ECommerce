@@ -7,7 +7,7 @@ public sealed class Milk : Food
     public decimal FatPercentage { get; }
     public bool IsLactoseFree { get; }
 
-    private Milk(
+    internal Milk(
         string name,
         Price price,
         Quantity quantity,

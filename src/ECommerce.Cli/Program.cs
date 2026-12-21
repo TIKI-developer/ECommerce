@@ -17,6 +17,7 @@ internal class Program
             new LoggingInputHandler(),
             new ProductInputHandler(),
             new OrderInputHandler(),
+            new PersistenceInputHandler(),
             new InformationInputHandler()));
 
         Console.WriteLine("Магазин и склад. Введите help для списка команд, exit для выхода.");

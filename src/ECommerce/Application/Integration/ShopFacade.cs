@@ -1,6 +1,7 @@
 using ECommerce.Application.DiscountContext;
 using ECommerce.Application.DeliveryContext;
 using ECommerce.Application.OrderContext;
+using ECommerce.Application.Persistence;
 using ECommerce.Application.ProductContext;
 using ECommerce.Application.WarehouseContext;
 using ECommerce.Core.Interfaces;
@@ -12,9 +13,9 @@ namespace ECommerce.Application.Integration;
 public sealed class ShopFacade : IDisposable
 {
     private readonly Stack<IShopCommand> _undoHistory = [];
-    private readonly ShopMediator _mediator;
-    private readonly Warehouse _warehouse;
-    private readonly OrderManager _orders;
+    private ShopMediator _mediator;
+    private Warehouse _warehouse;
+    private OrderManager _orders;
     private readonly LoggingProxy _logger;
 
     public ShopFacade(Warehouse warehouse, OrderManager orders, ILogger? logger = null)
@@ -33,6 +34,7 @@ public sealed class ShopFacade : IDisposable
     public OrderManager Orders => _orders;
     public ShopMediator Mediator => _mediator;
     public ILogger Logger => _logger;
+    public event EventHandler? StateRestored;
 
     public void AddProduct(Product product)
     {
@@ -100,6 +102,56 @@ public sealed class ShopFacade : IDisposable
     }
 
     public string ShowSettings() => $"logger={_logger.CurrentLogger.GetType().Name}, format={_logger.Formatter.GetType().Name}";
+
+    public ShopMemento CreateMemento() => ShopSnapshotFactory.Capture(this);
+
+    public void Restore(ShopMemento memento)
+    {
+        ArgumentNullException.ThrowIfNull(memento);
+        var restored = ShopStateBuilder.Restore(memento, _logger);
+        ProductId.EnsureAtLeast(memento.ProductIdCounter);
+        OrderId.EnsureAtLeast(memento.OrderIdCounter);
+        _warehouse = restored.MainWarehouse;
+        _orders = restored.Orders;
+        _mediator = restored.Mediator;
+        _undoHistory.Clear();
+        NotifyObservers();
+    }
+
+    public void SaveShop(string filename)
+    {
+        try
+        {
+            ShopSaver.Save(this, filename);
+            _logger.Log(LogEvent.Info("SAVE", $"Shop state saved to '{filename}'"));
+        }
+        catch (Exception exception)
+        {
+            _logger.Log(LogEvent.Error("SAVE", exception.Message));
+            throw;
+        }
+    }
+
+    public void LoadShop(string filename)
+    {
+        try
+        {
+            var memento = ShopLoader.Load(filename);
+            Restore(memento);
+            _logger.Log(LogEvent.Info("LOAD", $"Shop state loaded from '{filename}'"));
+        }
+        catch (Exception exception)
+        {
+            _logger.Log(LogEvent.Error("LOAD", exception.Message));
+            throw;
+        }
+    }
+
+    public void NotifyObservers()
+    {
+        _logger.Log(LogEvent.Info("LOAD", "Shop state restored; observers notified."));
+        StateRestored?.Invoke(this, EventArgs.Empty);
+    }
 
     public string Execute(IShopCommand command, string? input = null)
     {

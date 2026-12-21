@@ -8,7 +8,7 @@ public sealed class Laptop : Electronic
     public int StorageGb { get; }
     public decimal ScreenSizeInches { get; }
 
-    private Laptop(
+    internal Laptop(
         string name,
         Price price,
         Quantity quantity,
