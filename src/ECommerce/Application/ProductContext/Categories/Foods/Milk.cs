@@ -38,7 +38,7 @@ public sealed class Milk : Food
         : this(
             source.Name,
             source.Price,
-            source.Quantity.Clone(),
+            source.Quantity,
             source.Weight,
             source.ExpirationDate,
             source.FatPercentage,

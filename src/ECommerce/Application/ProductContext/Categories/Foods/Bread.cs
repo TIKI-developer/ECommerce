@@ -30,7 +30,7 @@ public sealed class Bread : Food
         : this(
             source.Name,
             source.Price,
-            source.Quantity.Clone(),
+            source.Quantity,
             source.Weight,
             source.ExpirationDate,
             source.ContainsGluten,

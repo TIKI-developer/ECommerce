@@ -4,7 +4,7 @@ namespace ECommerce.Application.ProductContext.Dto;
 
 public record CreateClothingDto : CreateProductDto
 {
-    public string Size { get; init; }
-    public string Material { get; init; }
-    public string Color { get; init; }
+    public required string Size { get; init; }
+    public required string Material { get; init; }
+    public required string Color { get; init; }
 }

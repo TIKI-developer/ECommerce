@@ -3,7 +3,7 @@ using ECommerce.Application.ProductContext.Dto;
 
 namespace ECommerce.Application.ProductContext.Factories;
 
-public sealed class BreadFactory : ProductFactory
+public sealed class BreadFactory : ProductFactory<CreateBreadDto>
 {
     protected override Product CreateProductCore(CreateBreadDto dto)
     {
@@ -13,6 +13,6 @@ public sealed class BreadFactory : ProductFactory
             quantity: dto.Quantity,
             weight: dto.Weight,
             expirationDate: dto.ExpirationDate,
-            containsGluten: dto.ContainsGluten ?? true);
+            containsGluten: dto.ContainsGluten);
     }
 }

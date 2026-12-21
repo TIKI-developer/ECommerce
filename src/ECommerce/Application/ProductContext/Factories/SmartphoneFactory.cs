@@ -1,8 +1,9 @@
-﻿using ECommerce.Application.ProductContext.Dto;
+﻿using ECommerce.Application.ProductContext.Categories.Electronics;
+using ECommerce.Application.ProductContext.Dto;
 
 namespace ECommerce.Application.ProductContext.Factories;
 
-public sealed class SmartphoneFactory : ProductFactory
+public sealed class SmartphoneFactory : ProductFactory<CreateSmartphoneDto>
 {
     protected override Product CreateProductCore(CreateSmartphoneDto dto)
     {
@@ -11,10 +12,10 @@ public sealed class SmartphoneFactory : ProductFactory
             price: dto.Price,
             quantity: dto.Quantity,
             weight: dto.Weight,
-            warrantyMonths: dto.WarrantyMonths ?? 12,
-            powerConsumptionWatts: dto.PowerConsumptionWatts ?? 25,
-            storageGb: dto.StorageGb ?? 128,
-            screenSizeInches: dto.ScreenSizeInches ?? 6.5m,
-            batteryCapacityMah: dto.BatteryCapacityMah ?? 5000);
+            warrantyMonths: dto.WarrantyMonths,
+            powerConsumptionWatts: dto.PowerConsumptionWatts,
+            storageGb: dto.StorageGb,
+            screenSizeInches: dto.ScreenSizeInches,
+            batteryCapacityMah: dto.BatteryCapacityMah);
     }
 }

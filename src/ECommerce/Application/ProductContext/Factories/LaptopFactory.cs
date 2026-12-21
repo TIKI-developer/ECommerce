@@ -3,7 +3,7 @@ using ECommerce.Application.ProductContext.Dto;
 
 namespace ECommerce.Application.ProductContext.Factories;
 
-public sealed class LaptopFactory : ProductFactory
+public sealed class LaptopFactory : ProductFactory<CreateLaptopDto>
 {
     protected override Product CreateProductCore(CreateLaptopDto dto)
     {
@@ -12,10 +12,10 @@ public sealed class LaptopFactory : ProductFactory
             price: dto.Price,
             quantity: dto.Quantity,
             weight: dto.Weight,
-            warrantyMonths: dto.WarrantyMonths ?? 24,
-            powerConsumptionWatts: dto.PowerConsumptionWatts ?? 65,
-            ramGb: dto.RamGb ?? 16,
-            storageGb: dto.StorageGb ?? 512,
-            screenSizeInches: dto.ScreenSizeInches ?? 15.6m);
+            warrantyMonths: dto.WarrantyMonths,
+            powerConsumptionWatts: dto.PowerConsumptionWatts,
+            ramGb: dto.RamGb,
+            storageGb: dto.StorageGb,
+            screenSizeInches: dto.ScreenSizeInches);
     }
 }

@@ -26,7 +26,7 @@ public sealed class TShirt : Clothing
         : this(
             source.Name,
             source.Price,
-            source.Quantity.Clone(),
+            source.Quantity,
             source.Weight,
             source.Size,
             source.Material,

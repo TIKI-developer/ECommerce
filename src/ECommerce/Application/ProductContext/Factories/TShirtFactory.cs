@@ -3,7 +3,7 @@ using ECommerce.Application.ProductContext.Dto;
 
 namespace ECommerce.Application.ProductContext.Factories;
 
-public sealed class TShirtFactory : ProductFactory
+public sealed class TShirtFactory : ProductFactory<CreateTShirtDto>
 {
     protected override Product CreateProductCore(CreateTShirtDto dto)
     {
@@ -12,9 +12,9 @@ public sealed class TShirtFactory : ProductFactory
             price: dto.Price,
             quantity: dto.Quantity,
             weight: dto.Weight,
-            size: dto.Size ?? "M",
-            material: dto.Material ?? "Cotton",
-            color: dto.Color ?? "White",
-            sleeveType: dto.SleeveType ?? "Short");
+            size: dto.Size,
+            material: dto.Material,
+            color: dto.Color,
+            sleeveType: dto.SleeveType);
     }
 }

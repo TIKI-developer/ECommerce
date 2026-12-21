@@ -3,7 +3,7 @@ using ECommerce.Application.ProductContext.Dto;
 
 namespace ECommerce.Application.ProductContext.Factories;
 
-public sealed class JacketFactory : ProductFactory
+public sealed class JacketFactory : ProductFactory<CreateJacketDto>
 {
     protected override Product CreateProductCore(CreateJacketDto dto)
     {
@@ -12,10 +12,10 @@ public sealed class JacketFactory : ProductFactory
             price: dto.Price,
             quantity: dto.Quantity,
             weight: dto.Weight,
-            size: dto.Size ?? "M",
-            material: dto.Material ?? "Polyester",
-            color: dto.Color ?? "Black",
-            isWaterproof: dto.IsWaterproof ?? false,
-            warmthLevel: dto.WarmthLevel ?? 3);
+            size: dto.Size,
+            material: dto.Material,
+            color: dto.Color,
+            isWaterproof: dto.IsWaterproof,
+            warmthLevel: dto.WarmthLevel);
     }
 }

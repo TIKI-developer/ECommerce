@@ -33,7 +33,7 @@ public sealed class Jacket : Clothing
         : this(
             source.Name,
             source.Price,
-            source.Quantity.Clone(),
+            source.Quantity,
             source.Weight,
             source.Size,
             source.Material,

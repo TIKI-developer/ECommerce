@@ -3,7 +3,7 @@ using ECommerce.Application.ProductContext.Dto;
 
 namespace ECommerce.Application.ProductContext.Factories;
 
-public sealed class MilkFactory : ProductFactory
+public sealed class MilkFactory : ProductFactory<CreateMilkDto>
 {
     protected override Product CreateProductCore(CreateMilkDto dto)
     {
@@ -13,7 +13,7 @@ public sealed class MilkFactory : ProductFactory
             quantity: dto.Quantity,
             weight: dto.Weight,
             expirationDate: dto.ExpirationDate,
-            fatPercentage: dto.FatPercentage ?? 3.2m,
-            isLactoseFree: dto.IsLactoseFree ?? false);
+            fatPercentage: dto.FatPercentage,
+            isLactoseFree: dto.IsLactoseFree);
     }
 }

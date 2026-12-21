@@ -52,7 +52,7 @@ public sealed class Laptop : Electronic
         : this(
             source.Name,
             source.Price,
-            source.Quantity.Clone(),
+            source.Quantity,
             source.Weight,
             source.WarrantyMonths,
             source.PowerConsumptionWatts,

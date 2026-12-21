@@ -2,5 +2,5 @@
 
 public record CreateTShirtDto : CreateClothingDto
 {
-    public string SleeveType { get; init; }
+    public required string SleeveType { get; init; }
 }
