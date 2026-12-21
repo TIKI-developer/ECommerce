@@ -21,14 +21,12 @@ public abstract class Product
 
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(actualId.Value, nameof(id));
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
-        ArgumentNullException.ThrowIfNull(quantity);
         Price.Create(price.Value, price.Currency);
-        Weight.Create(weight.Value, weight.Measure);
 
         Id = actualId;
         Name = name;
         Price = price;
-        Quantity = quantity.Clone();
+        Quantity = quantity;
         Weight = weight;
     }
 
@@ -46,7 +44,7 @@ public abstract class Product
 
     public void UpdateWeight(Weight newWeight)
     {
-        Weight = Weight.Create(newWeight.Value, newWeight.Measure);
+        Weight = newWeight;
     }
 
     public abstract Product Clone();
