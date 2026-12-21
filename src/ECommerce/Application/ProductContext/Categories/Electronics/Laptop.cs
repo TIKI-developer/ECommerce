@@ -6,7 +6,7 @@ public sealed class Laptop : Electronic
 {
     public int RamGb { get; }
     public int StorageGb { get; }
-    public decimal ScreenSizeInches { get; }
+    public float ScreenSizeInches { get; }
 
     internal Laptop(
         string name,
@@ -17,7 +17,7 @@ public sealed class Laptop : Electronic
         int powerConsumptionWatts,
         int ramGb,
         int storageGb,
-        decimal screenSizeInches,
+        float screenSizeInches,
         ProductId? id = null)
         : base(
             name,
@@ -72,7 +72,7 @@ public sealed class Laptop : Electronic
         int powerConsumptionWatts = 65,
         int ramGb = 16,
         int storageGb = 512,
-        decimal screenSizeInches = 15.6m)
+        float screenSizeInches = 15.6f)
     {
         return new Laptop(
             name,

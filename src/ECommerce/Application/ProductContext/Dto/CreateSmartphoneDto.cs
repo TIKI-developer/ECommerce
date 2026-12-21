@@ -2,7 +2,7 @@
 
 public record CreateSmartphoneDto : CreateElectronicDto
 {
-    public int StorageGb { get; init; }
-    public decimal ScreenSizeInches { get; init; }
-    public int BatteryCapacityMah { get; init; }
+    public required int StorageGb { get; init; }
+    public required decimal ScreenSizeInches { get; init; }
+    public required int BatteryCapacityMah { get; init; }
 }

@@ -5,7 +5,7 @@ namespace ECommerce.Application.ProductContext.Dto;
 public record CreateProductDto
 {
     public required string Name { get; init; }
-    public Price Price { get; init; }
-    public Quantity Quantity { get; init; }
-    public Weight Weight { get; init; }
+    public required Price Price { get; init; }
+    public required Quantity Quantity { get; init; }
+    public required Weight Weight { get; init; }
 }

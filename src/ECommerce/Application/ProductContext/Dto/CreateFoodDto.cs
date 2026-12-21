@@ -2,6 +2,6 @@
 
 public record CreateFoodDto : CreateProductDto
 {
-    public DateOnly? ExpirationDate { get; init; }
-    public bool RequiresRefrigeration { get; init; }
+    public required DateOnly? ExpirationDate { get; init; }
+    public required bool RequiresRefrigeration { get; init; }
 }

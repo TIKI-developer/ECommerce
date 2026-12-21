@@ -2,7 +2,7 @@
 
 public record CreateLaptopDto : CreateElectronicDto
 {
-    public int RamGb { get; init; }
-    public int StorageGb { get; init; }
-    public decimal ScreenSizeInches { get; init; }
+    public required int RamGb { get; init; }
+    public required int StorageGb { get; init; }
+    public required float ScreenSizeInches { get; init; }
 }

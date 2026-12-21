@@ -6,6 +6,6 @@ namespace ECommerce.Application.ProductContext.Dto;
 
 public record CreateMilkDto : CreateFoodDto
 {
-    public decimal FatPercentage { get; init; }
-    public bool IsLactoseFree { get; init; }
+    public required decimal FatPercentage { get; init; }
+    public required bool IsLactoseFree { get; init; }
 }

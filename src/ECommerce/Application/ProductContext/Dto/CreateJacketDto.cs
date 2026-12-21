@@ -6,6 +6,6 @@ namespace ECommerce.Application.ProductContext.Dto;
 
 public record CreateJacketDto : CreateClothingDto
 {
-    public bool IsWaterproof { get; init; }
-    public int WarmthLevel { get; init; }
+    public required bool IsWaterproof { get; init; }
+    public required int WarmthLevel { get; init; }
 }

@@ -2,5 +2,5 @@
 
 public record CreateBreadDto : CreateFoodDto
 {
-    public bool ContainsGluten { get; init; }
+    public required bool ContainsGluten { get; init; }
 }
