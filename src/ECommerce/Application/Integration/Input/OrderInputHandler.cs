@@ -7,7 +7,7 @@ namespace ECommerce.Application.Integration.Input;
 
 public sealed class OrderInputHandler : ShopInputHandler
 {
-    protected override bool CanHandle(CommandLine request) => request.Verb.ToLowerInvariant() is "create" or "confirm" or "ship" or "cancel" or "deliver";
+    protected override bool CanHandle(CommandLine request) => request.Verb.ToLowerInvariant() is "create" or "confirm" or "pack" or "ship" or "cancel" or "deliver";
 
     protected override IShopCommand Process(CommandLine request)
     {
@@ -52,6 +52,12 @@ public sealed class OrderInputHandler : ShopInputHandler
             tokens[1].Equals("payment", StringComparison.OrdinalIgnoreCase))
         {
             return new PayCommand(OrderId.FromValue(ParseInt(tokens[2], request, "orderId")));
+        }
+
+        if (request.Verb.Equals("pack", StringComparison.OrdinalIgnoreCase) && tokens.Count == 3 &&
+            tokens[1].Equals("order", StringComparison.OrdinalIgnoreCase))
+        {
+            return new PackOrderCommand(OrderId.FromValue(ParseInt(tokens[2], request, "orderId")));
         }
 
         if (request.Verb.Equals("ship", StringComparison.OrdinalIgnoreCase) && tokens.Count == 3 &&

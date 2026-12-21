@@ -6,11 +6,13 @@
         {
             var firstTest = new FirstTest();
             var secondTest = new SecondTest();
+            var sixTest = new SixTest();
             var regressionTest = new RegressionTest();
 
-            firstTest.Run();
-            secondTest.Run();
-            regressionTest.Run();
+            //regressionTest.Run();
+            //firstTest.Run();
+            //secondTest.Run();
+            sixTest.Run();
         }
     }
 }

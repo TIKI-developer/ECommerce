@@ -49,7 +49,7 @@ namespace ECommerce.Application.OrderContext
                 throw new ArgumentException("Заказы снимка должны быть непустыми и иметь уникальные ID.", nameof(restoredOrders));
             }
 
-            var activeCount = orders.Count(order => order.Status is OrderStatus.Pending or OrderStatus.Paid or OrderStatus.Shipped);
+            var activeCount = orders.Count(order => order.Status is OrderStatus.Pending or OrderStatus.Paid or OrderStatus.Packed or OrderStatus.Shipped);
             if (activeCount > _maxActiveOrders)
             {
                 throw new ArgumentException("Число активных заказов превышает сохранённый лимит.", nameof(restoredOrders));
@@ -72,7 +72,7 @@ namespace ECommerce.Application.OrderContext
                 _lastStatuses.Add(order.Id, order.Status);
                 _customers.Add(order.Customer);
 
-                if (order.Status is OrderStatus.Pending or OrderStatus.Paid or OrderStatus.Shipped)
+                if (order.Status is OrderStatus.Pending or OrderStatus.Paid or OrderStatus.Packed or OrderStatus.Shipped)
                 {
                     _activeOrderCount++;
                 }
@@ -94,7 +94,7 @@ namespace ECommerce.Application.OrderContext
             {
                 var id = OrderId.FromValue(value);
                 if (amount < 0 || !ordersById.TryGetValue(id, out var order) ||
-                    order.Status is not (OrderStatus.Paid or OrderStatus.Shipped))
+                    order.Status is not (OrderStatus.Paid or OrderStatus.Packed or OrderStatus.Shipped))
                 {
                     throw new ArgumentException("Сохранённая сумма оплаты не соответствует заказу.", nameof(accounting));
                 }
@@ -115,7 +115,7 @@ namespace ECommerce.Application.OrderContext
             }
 
             if (!paidAmounts.Keys.ToHashSet().SetEquals(paidCashbacks.Keys) ||
-                _orders.Any(order => (order.Status is OrderStatus.Paid or OrderStatus.Shipped) &&
+                _orders.Any(order => (order.Status is OrderStatus.Paid or OrderStatus.Packed or OrderStatus.Shipped) &&
                     !paidAmounts.ContainsKey(order.Id)))
             {
                 throw new ArgumentException("Наборы оплаченных заказов в снимке не совпадают.", nameof(accounting));
@@ -201,7 +201,8 @@ namespace ECommerce.Application.OrderContext
 
                 case OrderStatus.Cancelled:
                     _activeOrderCount--;
-                    if (@event.OldStatus == OrderStatus.Paid && _paidAmounts.Remove(order.Id, out var paidAmount))
+                    if ((@event.OldStatus is OrderStatus.Paid or OrderStatus.Packed) &&
+                        _paidAmounts.Remove(order.Id, out var paidAmount))
                     {
                         _turnover -= paidAmount;
                         if (_paidCashbacks.Remove(order.Id, out var cashbackAmount) && cashbackAmount > 0)

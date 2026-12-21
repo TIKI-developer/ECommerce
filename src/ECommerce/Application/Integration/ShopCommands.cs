@@ -185,6 +185,17 @@ public sealed class PayCommand(OrderId id) : IShopCommand
     }
 }
 
+public sealed class PackOrderCommand(OrderId id) : IShopCommand
+{
+    public bool ChangesState => true;
+
+    public string Execute(ShopFacade facade)
+    {
+        facade.PackOrder(id);
+        return $"Заказ {id} упакован";
+    }
+}
+
 public sealed class ShipCommand(OrderId id) : IShopCommand
 {
     public bool ChangesState => true;
@@ -243,6 +254,7 @@ public sealed class HelpCommand : IShopCommand
         [Заказы]
           create order "<customer>" <id>:<qty>... <courier|post|pickup> [region] [percent]
           confirm payment <orderId>
+          pack order <orderId>
           ship order <orderId>
           deliver order <orderId>
           cancel order <orderId>

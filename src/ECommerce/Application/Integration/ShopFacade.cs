@@ -83,6 +83,12 @@ public sealed class ShopFacade : IDisposable
         _logger.Log(LogEvent.Info("ORDER", $"Order #{id} payment confirmed"));
     }
 
+    public void PackOrder(OrderId id)
+    {
+        _mediator.Pack(id);
+        _logger.Log(LogEvent.Info("ORDER", $"Order #{id} packed"));
+    }
+
     public void ShipOrder(OrderId id)
     {
         _mediator.Ship(id);

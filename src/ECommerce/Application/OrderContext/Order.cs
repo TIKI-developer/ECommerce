@@ -16,11 +16,14 @@ namespace ECommerce.Application.OrderContext
         private readonly List<ProductItem> _products;
         private readonly DeliveryProxy _delivery;
         private OrderStatus _orderStatus;
+        private OrderState _state;
+        private Action<Order>? _cancellationHandler;
         private readonly List<IDiscount> _discounts;
         private readonly ICollection<IObserverCustom<OrderStatusChanged>> _observers;
         private ILogger _logger;
 
         public OrderId Id => _id;
+        public OrderState State => _state;
         public string Customer => _customer;
         public string Region => _region;
         public DateTimeOffset CreatedAt { get; private set; }
@@ -56,7 +59,10 @@ namespace ECommerce.Application.OrderContext
                 }
 
                 var previousStatus = _orderStatus;
+                _state.Exit(this);
                 _orderStatus = value;
+                _state = OrderState.For(this, value);
+                _state.Enter(this);
                 _logger.Log(LogEvent.Info("ORDER", $"Order {Id}: status {previousStatus} -> {value}"));
                 Notify(new OrderStatusChanged
                 {
@@ -92,6 +98,7 @@ namespace ECommerce.Application.OrderContext
             _products = [.. products.Select(product => product.Clone())];
             _delivery = new DeliveryProxy(delivery, _logger);
             _orderStatus = OrderStatus.Pending;
+            _state = OrderState.For(this, _orderStatus);
             CreatedAt = DateTimeOffset.UtcNow;
             _discounts = [];
             _observers = [];
@@ -120,6 +127,7 @@ namespace ECommerce.Application.OrderContext
                 _orderStatus = status,
                 CreatedAt = createdAt
             };
+            order._state = OrderState.For(order, status);
             order._discounts.AddRange(discounts);
             return order;
         }
@@ -134,6 +142,7 @@ namespace ECommerce.Application.OrderContext
             _products = [.. other._products.Select(product => product.Clone())];
             _delivery = new DeliveryProxy(other._delivery.RealDelivery, _logger);
             _orderStatus = other._orderStatus;
+            _state = OrderState.For(this, _orderStatus);
             _discounts = [.. other._discounts];
             _observers = [];
         }
@@ -235,6 +244,21 @@ namespace ECommerce.Application.OrderContext
             _delivery.SetLogger(logger);
         }
 
+        public bool HandleAction(string action)
+        {
+            ArgumentException.ThrowIfNullOrWhiteSpace(action);
+            return _state.HandleAction(this, action.Trim());
+        }
+
+        internal void SetCancellationHandler(Action<Order> handler) =>
+            _cancellationHandler = handler ?? throw new ArgumentNullException(nameof(handler));
+
+        internal void CancelFromState()
+        {
+            if (_cancellationHandler is null) Status = OrderStatus.Cancelled;
+            else _cancellationHandler(this);
+        }
+
         public static Order operator +(Order order, IDiscount discount)
         {
             order._logger.Log(LogEvent.Info("DISCOUNT", $"Order {order.Id} + {discount.GetType().Name}"));
@@ -258,7 +282,8 @@ namespace ECommerce.Application.OrderContext
             (current, next) switch
             {
                 (OrderStatus.Pending, OrderStatus.Paid or OrderStatus.Cancelled) => true,
-                (OrderStatus.Paid, OrderStatus.Shipped or OrderStatus.Cancelled) => true,
+                (OrderStatus.Paid, OrderStatus.Packed or OrderStatus.Shipped or OrderStatus.Cancelled) => true,
+                (OrderStatus.Packed, OrderStatus.Shipped or OrderStatus.Cancelled) => true,
                 (OrderStatus.Shipped, OrderStatus.Delivered) => true,
                 _ => false
             };

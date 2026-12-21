@@ -6,6 +6,7 @@ using ECommerce.Application.Integration.Input;
 using ECommerce.Application.OrderContext;
 using ECommerce.Application.OrderContext.Events;
 using ECommerce.Application.Persistence;
+using ECommerce.Application.Simulation;
 using ECommerce.Application.ProductContext;
 using ECommerce.Application.ProductContext.Dto;
 using ECommerce.Application.ProductContext.Factories;
@@ -33,7 +34,93 @@ internal sealed class RegressionTest : Test
         TestSerialization();
         TestCommandUndo();
         TestLogFormattersAndFileLifecycle();
+        TestSimulationAndStateTransitions();
         Console.WriteLine($"Regression checks passed: {_assertions}");
+    }
+
+    private static void TestSimulationAndStateTransitions()
+    {
+        var retailRules = new B2CRules();
+        var retail = ShopSystem<B2CRules>.ResetSession(retailRules, 1);
+        True(ReferenceEquals(retail, ShopSystem<B2CRules>.GetInstance(retailRules, 1)),
+            "singleton returns the same session for an unchanged configuration");
+        Throws<InvalidOperationException>(
+            () => ShopSystem<B2CRules>.GetInstance(new B2CRules(), 1),
+            "singleton rejects a silent rules reconfiguration");
+        Throws<ArgumentOutOfRangeException>(
+            () => ShopSystem<B2CRules>.ResetSession(new B2CRules(), 3),
+            "simulation validates the supported participant count");
+
+        retail.ProcessAction("start_simulation");
+        Equal(10, retail.Facade.Warehouse.Count, "B2C setup creates a broad assortment");
+        True(retail.Facade.Warehouse.Products.All(product => product.Quantity.Value is >= 1 and <= 3),
+            "B2C inventory starts in small batches");
+        True(retailRules.CreateDelivery() is CourierDeliver, "B2C rules provide fast courier delivery");
+        var product = retail.Facade.Warehouse.Products.First(item => item.Quantity.Value > 0);
+        retail.ProcessAction($"create order Buyer {product.Id}:1 pickup Default");
+        var order = retail.Facade.Orders.Orders.Single();
+        Equal("Created", order.State.GetName(), "new orders start in Created state");
+        retail.ProcessAction($"pay {order.Id}");
+        Equal("Paid", order.State.GetName(), "payment transitions through the State pattern");
+        retail.ProcessAction($"pack {order.Id}");
+        Equal(OrderStatus.Packed, order.Status, "paid orders can be packed");
+        var packedSnapshot = retail.Facade.CreateMemento();
+        retail.Facade.Restore(packedSnapshot);
+        order = retail.Facade.Orders.GetOrderById(order.Id);
+        Equal("Packed", order.State.GetName(), "Memento restore recreates the Packed State");
+        retail.ProcessAction($"ship {order.Id}");
+        Equal(OrderStatus.Shipped, order.Status, "packed orders ship through delivery proxy validation");
+        retail.ProcessAction($"deliver {order.Id}");
+        Equal("Delivered", order.State.GetName(), "shipped orders can be delivered");
+        True(!order.HandleAction("cancel"), "terminal delivered state rejects actions");
+
+        var cancelProduct = retail.Facade.Warehouse.Products.First(item => item.Quantity.Value > 0);
+        var availableBefore = cancelProduct.Quantity.Value;
+        retail.ProcessAction($"create order Buyer {cancelProduct.Id}:1 pickup Default");
+        var cancellable = retail.Facade.Orders.Orders.Last();
+        Equal(availableBefore - 1, retail.Facade.Warehouse.FindById(cancelProduct.Id).Quantity.Value,
+            "new order reserves one item");
+        retail.Facade.Restore(retail.Facade.CreateMemento());
+        cancellable = retail.Facade.Orders.GetOrderById(cancellable.Id);
+        True(cancellable.HandleAction("cancel"), "Created state accepts cancellation after restore");
+        Equal(availableBefore, retail.Facade.Warehouse.FindById(cancelProduct.Id).Quantity.Value,
+            "state cancellation restores its reservation");
+        True(!cancellable.HandleAction("cancel"), "cancellation is terminal and does not repeat its effect");
+
+        while (!retail.IsVictory())
+        {
+            var nextProduct = retail.Facade.Warehouse.Products.First(item => item.Quantity.Value > 0);
+            retail.ProcessAction($"create order Buyer {nextProduct.Id}:1 pickup Default");
+        }
+        Equal(20, retail.CompletedOrderCount, "B2C rules win after 20 non-cancelled orders");
+
+        var wholesaleRules = new B2BRules();
+        var wholesale = ShopSystem<B2BRules>.ResetSession(wholesaleRules, 2);
+        wholesale.Run();
+        Equal(4, wholesale.Facade.Warehouse.Count, "B2B setup uses a limited assortment");
+        True(wholesale.Facade.Warehouse.Products.All(item => item.Quantity.Value >= 10),
+            "B2B setup uses wholesale-sized batches");
+        True(wholesaleRules.CreateDelivery() is PostDelivery, "B2B rules provide slow post delivery");
+        var wholesaleProduct = wholesale.Facade.Warehouse.Products.First();
+        wholesale.ProcessAction($"create order Buyer {wholesaleProduct.Id}:1 post Default");
+        var wholesaleOrder = wholesale.Facade.Orders.Orders.Single();
+        wholesale.NextTurn();
+        Equal(2, wholesale.GetCurrentOperator(), "two operators take alternating turns");
+        wholesale.ProcessAction($"pay {wholesaleOrder.Id}");
+        Equal(1, wholesale.GetOperatorScore(1).Orders, "first operator receives individual order credit");
+        Equal(wholesaleOrder.TotalPrice.Value, wholesale.GetOperatorScore(2).Turnover,
+            "second operator receives individual turnover credit");
+        True(wholesale.IsActive, "B2B victory is controlled by its configured turnover target");
+
+        var bulkPhones = wholesale.Facade.Warehouse.Products.First(item => item.Name == "Wholesale phones");
+        wholesale.ProcessAction($"create order Retailer {bulkPhones.Id}:20 post Default");
+        var bulkOrder = wholesale.Facade.Orders.Orders.Last();
+        wholesale.ProcessAction($"pay {bulkOrder.Id}");
+        True(wholesale.IsVictory(), "B2B rules win after turnover reaches 500,000 rubles");
+
+        var exhausted = ShopSystem<B2CRules>.ResetSession(new B2CRules { StartingBudget = 0m }, 1);
+        exhausted.Run();
+        True(exhausted.IsDefeat(), "B2C rules detect budget exhaustion");
     }
 
     private static void TestWarehouseOwnership()

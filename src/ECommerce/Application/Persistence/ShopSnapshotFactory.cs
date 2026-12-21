@@ -107,5 +107,5 @@ internal static class ShopSnapshotFactory
     };
 
     private static bool IsActive(OrderStatus status) =>
-        status is OrderStatus.Pending or OrderStatus.Paid or OrderStatus.Shipped;
+        status is OrderStatus.Pending or OrderStatus.Paid or OrderStatus.Packed or OrderStatus.Shipped;
 }

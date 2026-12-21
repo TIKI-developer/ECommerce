@@ -92,6 +92,7 @@ public sealed class ShopMediator
         foreach (var (orderId, lines) in restored)
         {
             _reservations.Add(orderId, lines);
+            _orderManager.GetOrderById(orderId).SetCancellationHandler(candidate => Cancel(candidate.Id));
         }
     }
 
@@ -215,7 +216,10 @@ public sealed class ShopMediator
             throw new InvalidOperationException("Подтвердить доставку можно только для отправленного заказа.");
         }
 
-        order.Status = OrderStatus.Delivered;
+        if (!order.HandleAction("deliver"))
+        {
+            throw new InvalidOperationException("Текущее состояние заказа не допускает доставку.");
+        }
     }
 
     public Order CreateOrder(string customer, IReadOnlyCollection<OrderLineRequest> lines,
@@ -274,6 +278,7 @@ public sealed class ShopMediator
             }).ToList();
 
             order = _orderManager.CreateOrder(customer, items, delivery, region);
+            order.SetCancellationHandler(candidate => Cancel(candidate.Id));
             if (!order.Delivery.IsAvailable(order))
             {
                 throw new InvalidOperationException("Выбранная доставка недоступна для заказа.");
@@ -320,12 +325,25 @@ public sealed class ShopMediator
     public void Pay(OrderId orderId)
     {
         var order = GetOrder(orderId);
-        if (order.Status == OrderStatus.Paid)
+        if (order.Status is OrderStatus.Paid or OrderStatus.Packed)
         {
             return;
         }
 
-        order.Status = OrderStatus.Paid;
+        if (!order.HandleAction("pay"))
+        {
+            throw new InvalidOperationException("Текущее состояние заказа не допускает оплату.");
+        }
+    }
+
+    public void Pack(OrderId orderId)
+    {
+        var order = GetOrder(orderId);
+        if (order.Status == OrderStatus.Packed) return;
+        if (!order.HandleAction("pack"))
+        {
+            throw new InvalidOperationException("Упаковать можно только оплаченный заказ.");
+        }
     }
 
     public void Ship(OrderId orderId)
@@ -341,7 +359,14 @@ public sealed class ShopMediator
             throw new InvalidOperationException("Доставка недоступна; заказ не отправлен.");
         }
 
-        order.Status = OrderStatus.Shipped;
+        if (order.Status == OrderStatus.Paid)
+        {
+            order.Status = OrderStatus.Shipped;
+        }
+        else if (!order.HandleAction("ship"))
+        {
+            throw new InvalidOperationException("Отправить можно только оплаченный или упакованный заказ.");
+        }
     }
 
     public void Cancel(OrderId orderId)

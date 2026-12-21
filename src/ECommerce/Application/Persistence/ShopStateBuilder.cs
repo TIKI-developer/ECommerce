@@ -157,7 +157,7 @@ internal static class ShopStateBuilder
     private static void ValidateActiveDiscounts(IReadOnlyCollection<DiscountData> activeDiscounts, IReadOnlyCollection<Order> orders)
     {
         var expected = orders
-            .Where(order => order.Status is OrderStatus.Pending or OrderStatus.Paid or OrderStatus.Shipped)
+            .Where(order => order.Status is OrderStatus.Pending or OrderStatus.Paid or OrderStatus.Packed or OrderStatus.Shipped)
             .SelectMany(order => order.Discounts.Select(discount =>
                 System.Text.Json.JsonSerializer.Serialize(
                     DiscountSnapshotFactory.Capture(discount, order.Id.Value, isActive: true))))
