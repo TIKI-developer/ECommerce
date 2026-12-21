@@ -1,6 +1,6 @@
 ﻿namespace ECommerce.Application.ProductContext.Dto;
 
-public readonly record struct CreateTShirtDto : CreateClothingDto
+public record CreateTShirtDto : CreateClothingDto
 {
     public string SleeveType { get; init; }
 }

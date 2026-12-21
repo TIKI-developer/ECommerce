@@ -2,7 +2,7 @@
 
 namespace ECommerce.Application.ProductContext.Dto;
 
-public readonly record struct CreateProductDto
+public record CreateProductDto
 {
     public string Name { get; init; }
     public Price Price { get; init; }
