@@ -211,8 +211,9 @@ namespace ECommerce.Tests
                     $"цена: {product.Price}; остаток: {product.Quantity}.");
             }
 
-            var warehouseIphone = warehouse.FindById(iphone.Id);
-            iphone.Quantity.Decrement(1);
+            var warehouseIphone = warehouse.FindById(iphone.Id)
+                ?? throw new InvalidOperationException("Добавленный товар не найден на складе.");
+            iphone.DecreaseQuantity(1);
             Console.WriteLine(
                 $"\nПосле изменения исходного товара: у исходного объекта количество={iphone.Quantity}, " +
                 $"на складе количество={warehouseIphone.Quantity}.");
@@ -230,6 +231,22 @@ namespace ECommerce.Tests
                     $"Цена: {product.Price} | Количество: {product.Quantity}");
             }
 
+            Console.WriteLine("\nПроверяем независимость двух обходов:");
+            using var firstEnumerator = warehouse.GetEnumerator();
+            using var secondEnumerator = warehouse.GetEnumerator();
+            if (firstEnumerator.MoveNext() && secondEnumerator.MoveNext())
+            {
+                var firstProductId = firstEnumerator.Current.Id;
+                firstEnumerator.MoveNext();
+                Console.WriteLine(
+                    $"После продвижения первого обхода второй всё ещё на товаре " +
+                    $"{secondEnumerator.Current.Id}: {secondEnumerator.Current.Id == firstProductId}.");
+                secondEnumerator.MoveNext();
+                Console.WriteLine(
+                    $"Оба обхода независимо достигли следующего товара: " +
+                    $"{firstEnumerator.Current.Id == secondEnumerator.Current.Id}.");
+            }
+
             Console.WriteLine("\n--- 6. Поиск и изменение товара ---");
             Console.WriteLine($"Находим смартфон по ID: {iphone.Id}.");
 
@@ -243,13 +260,15 @@ namespace ECommerce.Tests
                 Console.WriteLine("\nУменьшаем остаток смартфона на 3 единицы.");
                 Console.WriteLine($"Количество до изменения: {foundProduct.Quantity}.");
 
-                foundProduct.Quantity.Decrement(3);
+                foundProduct.DecreaseQuantity(3);
 
                 Console.WriteLine($"Количество после изменения: {foundProduct.Quantity}.");
 
                 Console.WriteLine("\nИзменяем цену смартфона со 120000 на 115000.");
                 foundProduct.SetPrice(Price.Create(115000));
+                warehouse.UpdateProduct(foundProduct);
 
+                Console.WriteLine("Изменения сохранены в склад явным вызовом UpdateProduct.");
                 Console.WriteLine("Новое состояние товара:");
                 Console.WriteLine(foundProduct);
             }
@@ -280,7 +299,8 @@ namespace ECommerce.Tests
             {
                 Console.WriteLine($"Количество в копии до изменения: {copiedTShirt.Quantity}.");
 
-                copiedTShirt.Quantity.Decrement(10);
+                copiedTShirt.DecreaseQuantity(10);
+                copiedWarehouse.UpdateProduct(copiedTShirt);
 
                 Console.WriteLine($"Количество в копии после изменения: {copiedTShirt.Quantity}.");
             }
@@ -335,6 +355,10 @@ namespace ECommerce.Tests
 
 
             Console.WriteLine("\n--- 11. Безопасное удаление и ошибки ---");
+            Console.WriteLine(
+                $"Поиск отсутствующего товара возвращает null: " +
+                $"{warehouse.FindById(ProductId.Create()) is null}.");
+
             try
             {
                 warehouse.RemoveById(ProductId.Create());
@@ -380,13 +404,18 @@ namespace ECommerce.Tests
             Console.WriteLine($"Пустой обход склада завершён, товаров найдено: {emptyCount}.");
 
             Console.WriteLine("\n--- 13. Проверка валидации атрибутов ---");
+            Console.WriteLine(
+                $"Цена 1.005 округляется до {Price.Create(1.005m)} " +
+                "(два знака, середина от нуля)."
+            );
+
             try
             {
-                Price.Create(-1);
+                Price.Create(-0.001m);
             }
             catch (ArgumentOutOfRangeException exception)
             {
-                Console.WriteLine($"Отрицательная цена отклонена: {exception.Message}");
+                Console.WriteLine($"Отрицательная цена, даже меньше копейки, отклонена: {exception.Message}");
             }
 
             try

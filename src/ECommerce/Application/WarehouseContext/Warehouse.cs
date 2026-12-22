@@ -71,12 +71,22 @@ public class Warehouse : IEnumerable<Product>
         _products.RemoveAt(index);
     }
 
-    public Product FindById(ProductId id)
+    public Product? FindById(ProductId id)
     {
-        var product = _products.FirstOrDefault(p => p.Id == id)
-            ?? throw new KeyNotFoundException($"Товар с идентификатором {id} не найден.");
+        return _products.FirstOrDefault(product => product.Id == id)?.Clone();
+    }
 
-        return product;
+    public void UpdateProduct(Product product)
+    {
+        ArgumentNullException.ThrowIfNull(product);
+
+        var index = _products.FindIndex(existing => existing.Id == product.Id);
+        if (index < 0)
+        {
+            throw new KeyNotFoundException($"Товар с идентификатором {product.Id} не найден.");
+        }
+
+        _products[index] = product.Clone();
     }
 
     public ICollection<Product> FindByPrice(Price minPrice, Price maxPrice)

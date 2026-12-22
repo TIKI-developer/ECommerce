@@ -2,6 +2,8 @@
 
 public readonly record struct Price
 {
+    private const int DecimalPlaces = 2;
+
     public decimal Value { get; }
     public Currency Currency { get; }
 
@@ -21,8 +23,15 @@ public readonly record struct Price
         Currency = currency;
     }
 
-    public static Price Create(decimal value, Currency currency = Currency.RUB) =>
-        new(value, currency);
+    /// <summary>
+    /// Creates a price rounded to two decimal places using midpoint rounding away from zero.
+    /// </summary>
+    public static Price Create(decimal value, Currency currency = Currency.RUB)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(value);
+        var roundedValue = decimal.Round(value, DecimalPlaces, MidpointRounding.AwayFromZero);
+        return new(roundedValue, currency);
+    }
 
     public static Price operator +(Price left, Price right)
     {
