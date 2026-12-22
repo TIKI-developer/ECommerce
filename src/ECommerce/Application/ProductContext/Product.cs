@@ -7,7 +7,7 @@ public abstract class Product
     public ProductId Id { get; }
     public string Name { get; private set; }
     public Price Price { get; private set; }
-    public Quantity Quantity { get; }
+    public Quantity Quantity { get; private set; }
     public Weight Weight { get; private set; }
 
     protected Product(
@@ -45,6 +45,16 @@ public abstract class Product
     public void UpdateWeight(Weight newWeight)
     {
         Weight = newWeight;
+    }
+
+    public void IncreaseQuantity(int amount = 1)
+    {
+        Quantity = Quantity.Increment(amount);
+    }
+
+    public void DecreaseQuantity(int amount = 1)
+    {
+        Quantity = Quantity.Decrement(amount);
     }
 
     public abstract Product Clone();

@@ -39,8 +39,15 @@ public readonly record struct Quantity : IComparable<Quantity>
     public static Quantity operator +(Quantity left, Quantity right) =>
         new(checked(left.Value + right.Value));
 
-    public static Quantity operator -(Quantity left, Quantity right) =>
-        left.Decrement(right.Value);
+    public static Quantity operator -(Quantity left, Quantity right)
+    {
+        if (right.Value > left.Value)
+        {
+            throw new InvalidOperationException("Количество не может стать отрицательным.");
+        }
+
+        return new(left.Value - right.Value);
+    }
 
     public static bool operator <(Quantity left, Quantity right) => left.Value < right.Value;
     public static bool operator >(Quantity left, Quantity right) => left.Value > right.Value;
