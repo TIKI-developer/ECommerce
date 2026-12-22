@@ -1,3 +1,4 @@
 <Solution>
-  <Project Path="ECommerce/ECommerce.csproj" />
+  <Project Path="tests/ECommerce.Tests/ECommerce.Tests.csproj" />
+  <Project Path="src/ECommerce/ECommerce.csproj" />
 </Solution>
