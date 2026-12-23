@@ -1,5 +1,4 @@
 using System.Text;
-using ECommerce.Application.Integration;
 using ECommerce.Domain.DeliveryContext;
 using ECommerce.Domain.DiscountContext;
 using ECommerce.Domain.OrderContext;
@@ -63,7 +62,6 @@ public sealed class ShopFacade
 
     public string ShowProducts(string warehouseName = WarehouseRegistry.MainName)
     {
-        // Обход склада через его итератор (IEnumerable<Product>).
         var lines = _warehouses.Get(warehouseName).Select(product =>
             $"{product.Id}: {product.GetType().Name} \"{product.Name}\", цена {product.Price}, " +
             $"доступно {product.Quantity}, вес {product.Weight}");

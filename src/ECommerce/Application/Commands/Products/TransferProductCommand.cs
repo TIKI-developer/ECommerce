@@ -1,6 +1,6 @@
 using ECommerce.Domain.ProductContext;
 
-namespace ECommerce.Application.Integration;
+namespace ECommerce.Application.Commands.Products;
 
 public sealed class TransferProductCommand(ProductId id, string targetWarehouse) : IShopCommand
 {

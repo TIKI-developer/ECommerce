@@ -1,7 +1,7 @@
 using ECommerce.Domain.DeliveryContext;
 using ECommerce.Domain.DiscountContext;
 
-namespace ECommerce.Application.Integration;
+namespace ECommerce.Application.Commands.Orders;
 
 public sealed class CreateOrderCommand(
     string customer,

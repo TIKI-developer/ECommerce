@@ -4,7 +4,7 @@ using ECommerce.Domain.OrderContext;
 using ECommerce.Domain.ProductContext;
 using ECommerce.Domain.Shared.ValueObjects;
 
-namespace ECommerce.Application.Integration;
+namespace ECommerce.Application;
 
 /// <summary>
 /// Посредник: координирует склад, заказы и доставку, которые не знают друг о друге.
@@ -53,7 +53,6 @@ public sealed class ShopMediator
             throw new ArgumentOutOfRangeException(nameof(delta), "Изменение остатка не может быть нулевым.");
         }
 
-        // Резерв уже списан из остатка, поэтому изменение свободного остатка его не затрагивает.
         UpdateProduct(id, product =>
         {
             if (delta > 0)
@@ -76,7 +75,6 @@ public sealed class ShopMediator
         ArgumentNullException.ThrowIfNull(lines);
         ArgumentNullException.ThrowIfNull(discounts);
 
-        // 1. Все проверки выполняются до изменения состояния.
         var items = BuildItems(lines);
         var order = Order.Create(customer, items, delivery, region);
         foreach (var discount in discounts)
@@ -89,7 +87,6 @@ public sealed class ShopMediator
             throw new InvalidOperationException("Выбранная доставка недоступна для этого заказа.");
         }
 
-        // 2. Регистрация (может отказать по лимиту) и только затем списание.
         _orders.Register(order);
         foreach (var line in lines)
         {
@@ -127,7 +124,6 @@ public sealed class ShopMediator
             throw new InvalidOperationException("Отправить можно только оплаченный заказ.");
         }
 
-        // Перед отправкой доступность проверяется заново, а не берётся из кеша.
         (order.Delivery as DeliveryProxy)?.Invalidate();
         if (!order.Delivery.IsAvailable(order))
         {

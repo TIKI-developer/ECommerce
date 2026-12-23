@@ -1,4 +1,5 @@
-using ECommerce.Application.Integration;
+using ECommerce.Application;
+using ECommerce.Application.Commands.Information;
 using ECommerce.Cli.Core;
 
 namespace ECommerce.Cli.Handlers;

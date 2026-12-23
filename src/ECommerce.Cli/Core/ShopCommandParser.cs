@@ -1,4 +1,4 @@
-using ECommerce.Application.Integration;
+using ECommerce.Application;
 
 namespace ECommerce.Cli.Core;
 

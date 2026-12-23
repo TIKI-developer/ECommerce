@@ -1,4 +1,4 @@
-namespace ECommerce.Application.Integration;
+namespace ECommerce.Application.Commands.Products;
 
 public sealed class AddWarehouseCommand(string name, int capacity) : IShopCommand
 {

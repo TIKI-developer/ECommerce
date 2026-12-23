@@ -1,6 +1,6 @@
 using ECommerce.Domain.OrderContext;
 
-namespace ECommerce.Application.Integration;
+namespace ECommerce.Application.Commands.Orders;
 
 public sealed class DeliverOrderCommand(OrderId id) : IShopCommand
 {

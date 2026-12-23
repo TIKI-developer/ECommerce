@@ -1,7 +1,7 @@
 using ECommerce.Domain.ProductContext;
 using ECommerce.Domain.WarehouseContext;
 
-namespace ECommerce.Application.Integration;
+namespace ECommerce.Application;
 
 /// <summary>Именованные склады. Основной склад "main" участвует в заказах.</summary>
 public sealed class WarehouseRegistry

@@ -1,4 +1,4 @@
-using ECommerce.Application.Integration;
+using ECommerce.Application;
 using ECommerce.Cli.Core;
 using ECommerce.Cli.Core.Errors;
 

@@ -1,4 +1,4 @@
-namespace ECommerce.Application.Integration;
+namespace ECommerce.Application.Commands.Information;
 
 public sealed class ShowProductsCommand(string warehouseName) : IShopCommand
 {

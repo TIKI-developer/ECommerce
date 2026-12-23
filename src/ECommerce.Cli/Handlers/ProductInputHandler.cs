@@ -1,4 +1,5 @@
-using ECommerce.Application.Integration;
+using ECommerce.Application;
+using ECommerce.Application.Commands.Products;
 using ECommerce.Cli.Core;
 using ECommerce.Domain.ProductContext;
 using ECommerce.Domain.Shared.ValueObjects;

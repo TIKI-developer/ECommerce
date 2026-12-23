@@ -1,4 +1,4 @@
-namespace ECommerce.Application.Integration;
+namespace ECommerce.Application;
 
 /// <summary>Действие пользователя. Получатель всех команд — фасад.</summary>
 public interface IShopCommand

@@ -1,4 +1,5 @@
-using ECommerce.Application.Integration;
+using ECommerce.Application;
+using ECommerce.Application.Commands.Orders;
 using ECommerce.Cli.Core;
 using ECommerce.Domain.DeliveryContext;
 using ECommerce.Domain.DiscountContext;

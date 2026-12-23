@@ -1,5 +1,5 @@
 using ECommerce.Domain.ProductContext;
 
-namespace ECommerce.Application.Integration;
+namespace ECommerce.Application;
 
 public sealed record OrderLineRequest(ProductId ProductId, int Quantity);

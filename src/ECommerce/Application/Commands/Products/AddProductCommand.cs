@@ -1,7 +1,7 @@
 using ECommerce.Domain.ProductContext.Dto;
 using ECommerce.Domain.ProductContext.Factories;
 
-namespace ECommerce.Application.Integration;
+namespace ECommerce.Application.Commands.Products;
 
 public sealed class AddProductCommand(IProductFactory factory, CreateProductDto dto) : IShopCommand
 {
