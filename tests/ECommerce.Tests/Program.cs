@@ -9,6 +9,7 @@ namespace ECommerce.Tests
             firstScenario.Run();
             secondScenario.Run();
             new ThirdScenario().Run();
+            new FourthScenario().Run();
         }
     }
 }

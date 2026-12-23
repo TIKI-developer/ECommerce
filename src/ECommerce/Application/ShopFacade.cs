@@ -1,4 +1,5 @@
 using System.Text;
+using ECommerce.Core.Logging;
 using ECommerce.Domain.DeliveryContext;
 using ECommerce.Domain.DiscountContext;
 using ECommerce.Domain.OrderContext;
@@ -15,12 +16,20 @@ public sealed class ShopFacade
     private readonly OrderManager _orders;
     private readonly ShopMediator _mediator;
 
-    public ShopFacade(Warehouse warehouse, OrderManager orders)
+    private readonly LoggingProxy _logger;
+    private readonly ErrorHandler _errors;
+
+    /// <param name="logger">Прокси журнала. Без него логирование отключено.</param>
+    public ShopFacade(Warehouse warehouse, OrderManager orders, LoggingProxy? logger = null)
     {
         ArgumentNullException.ThrowIfNull(orders);
         _warehouses = new WarehouseRegistry(warehouse);
         _orders = orders;
-        _mediator = new ShopMediator(_warehouses, orders);
+        _logger = logger ?? new LoggingProxy(new NullLogger());
+        _errors = new ErrorHandler(_logger);
+        _warehouses.AttachLogger(_logger);
+        _orders.AttachLogger(_logger);
+        _mediator = new ShopMediator(_warehouses, orders, new PriceManager(_logger));
     }
 
     public Warehouse Warehouse => _warehouses.Main;
@@ -31,6 +40,31 @@ public sealed class ShopFacade
         ArgumentNullException.ThrowIfNull(command);
         return command.Execute(this);
     }
+
+    /// <summary>Обрабатывает строку пользователя: журналирует действие и возможную ошибку.</summary>
+    public string ProcessInput(string input, Func<string, IShopCommand> parse)
+    {
+        ArgumentNullException.ThrowIfNull(input);
+        ArgumentNullException.ThrowIfNull(parse);
+        _logger.Log(LogEvent.Info("USER", input));
+        try
+        {
+            return Execute(parse(input));
+        }
+        catch (Exception exception)
+        {
+            _errors.ReportError(exception);
+            throw;
+        }
+    }
+
+    public void SetLogger(string type, string? filePath = null) => _logger.SetLoggerFromString(type, filePath);
+
+    public void SetLogFormat(string format) => _logger.SetFormatterFromString(format);
+
+    public string ShowStatus() =>
+        $"Логгер: {_logger.CurrentLogger.GetType().Name}, формат: {_logger.Formatter.GetType().Name}\n" +
+        ShowStatistics();
 
     public void AddWarehouse(string name, int capacity) => _warehouses.Add(name, capacity);
 
@@ -62,10 +96,11 @@ public sealed class ShopFacade
 
     public string ShowProducts(string warehouseName = WarehouseRegistry.MainName)
     {
-        var lines = _warehouses.Get(warehouseName).Select(product =>
-            $"{product.Id}: {product.GetType().Name} \"{product.Name}\", цена {product.Price}, " +
-            $"доступно {product.Quantity}, вес {product.Weight}");
+        var warehouse = _warehouses.Get(warehouseName);
+        warehouse.LogStock();
 
+        // Обход склада через его итератор (IEnumerable<Product>).
+        var lines = warehouse.Select(product => product.ToString());
         return JoinOrDefault(lines, $"На складе '{warehouseName}' нет товаров.");
     }
 

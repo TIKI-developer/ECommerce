@@ -1,4 +1,5 @@
 using ECommerce.Core.Interfaces;
+using ECommerce.Core.Logging;
 using ECommerce.Domain.DeliveryContext;
 using ECommerce.Domain.OrderContext.Events;
 
@@ -15,6 +16,7 @@ public class OrderManager : IObserverCustom<OrderStatusChanged>
     private readonly int _maxActiveOrders;
     private decimal _turnover;
     private int _activeOrderCount;
+    private ILogger? _logger;
 
     public decimal Turnover => _turnover;
     public int ActiveOrderCount => _activeOrderCount;
@@ -37,6 +39,13 @@ public class OrderManager : IObserverCustom<OrderStatusChanged>
 
     public decimal GetBonus(string customer) => _bonuses.GetValueOrDefault(customer);
 
+    /// <summary>Подключает журнал изменений заказов.</summary>
+    public void AttachLogger(ILogger logger)
+    {
+        ArgumentNullException.ThrowIfNull(logger);
+        _logger = logger;
+    }
+
     public void OnEvent(OrderStatusChanged orderStatusChangedEvent)
     {
         var order = GetOrderById(orderStatusChangedEvent.Id);
@@ -49,6 +58,7 @@ public class OrderManager : IObserverCustom<OrderStatusChanged>
         }
 
         _lastStatuses[orderStatusChangedEvent.Id] = orderStatusChangedEvent.NewStatus;
+        LogStatus(order, orderStatusChangedEvent);
 
         switch (orderStatusChangedEvent.NewStatus)
         {
@@ -123,6 +133,21 @@ public class OrderManager : IObserverCustom<OrderStatusChanged>
         _lastStatuses.Add(order.Id, order.Status);
         _customers.Add(order.Customer);
         _activeOrderCount++;
+        _logger?.Log(LogEvent.Info("ORDER", $"order #{order.Id} created; {order}"));
+    }
+
+    private void LogStatus(Order order, OrderStatusChanged change)
+    {
+        var details = change.NewStatus switch
+        {
+            OrderStatus.Shipped when order.Delivery is DeliveryProxy proxy =>
+                $", shipped via {proxy.RealDelivery.GetType().Name}",
+            OrderStatus.Cancelled => ", cancelled by user",
+            _ => string.Empty
+        };
+
+        _logger?.Log(LogEvent.Info("ORDER",
+            $"order #{order.Id}: status changed {change.OldStatus} -> {change.NewStatus}{details}"));
     }
 
     public Order GetOrderById(OrderId id) =>

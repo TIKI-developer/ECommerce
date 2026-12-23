@@ -1,10 +1,10 @@
-# Магазин и склад — работа №3
+# Магазин и склад — работы №3–4
 
 ## Запуск
 
 ```
 dotnet run --project src/ECommerce.Cli        # интерактивный режим (help — список команд)
-dotnet run --project tests/ECommerce.Tests    # демонстрации работ №1–3
+dotnet run --project tests/ECommerce.Tests    # демонстрации работ №1–4
 ```
 
 ## Роли паттернов
@@ -51,3 +51,29 @@ flowchart LR
 
 ## 
 
+
+## Логирование (работа №4)
+
+Язык C#, .NET 10. Команды: `set_logger <console|null>`, `set_logger file <имя>`, `set_format <text|json|csv>`, `status`.
+
+```mermaid
+flowchart LR
+    F[ShopFacade: USER] --> P[LoggingProxy]
+    E[ErrorHandler: ERROR] --> P
+    O[OrderManager: ORDER] --> P
+    W[Warehouse: WAREHOUSE] --> P
+    PM[PriceManager: PRICE] --> P
+    P -->|ILogFormatter| FM[Text / Json / Csv]
+    P -->|ILogger| L[Console / File / Null]
+```
+
+| Требование | Где | Проверка (`FourthScenario`) |
+|---|---|---|
+| 5 категорий событий | см. схему | примеры 1–4 |
+| Адаптер | `ILogFormatter`, три форматтера, `LogFormatterFactory` | примеры 2, 4 |
+| Прокси | `LoggingProxy` | переключения в примерах 1–4 |
+| Файл и его закрытие | `FileLogger : IDisposable`, `using` в `Program` | файл открывается с `FileShare.None` после `set_logger null` |
+| Ошибка записи | прежняя цель логирования сохраняется | путь в несуществующий каталог |
+| Строковое представление | `ToString`, `Parse`/`TryParse` у `Product`, `Order`, `Warehouse` | разбор строк |
+
+Файл дополняется (append), кодировка UTF-8. В CSV символы `;` и переводы строк заменяются пробелами.

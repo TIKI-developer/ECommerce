@@ -1,4 +1,5 @@
-﻿using ECommerce.Core.Interfaces;
+using ECommerce.Core.Interfaces;
+using ECommerce.Core.Text;
 using ECommerce.Domain.DeliveryContext;
 using ECommerce.Domain.DiscountContext;
 using ECommerce.Domain.DiscountContext.Discounts;
@@ -257,17 +258,31 @@ public class Order : IObservableCustom<OrderStatusChanged>
         return order;
     }
 
-    public override string ToString() =>
-        $"{GetType().Name}" +
-        $"\nId: {Id}" +
-        $"\nCustomer: {Customer}" +
-        $"\nRegion: {Region}" +
-        $"\nProducts:\n{string.Join(", ", _products.Select(e => $"[{e}]"))}" +
-        $"\nStatus: {Status}" +
-        $"\nDelivery:\n{_delivery.ToString(this)}" +
-        $"\nTotalWeight: {TotalWeight}" +
-        $"\nTotalPrice: {TotalPrice}" +
-        $"\nCashback: {Cashback}";
+    // Стоимость доставки не запрашивается: ToString не должен обращаться к службе и бросать исключения.
+    public override string ToString() => EntityText.Format("Order",
+        ("id", Id), ("customer", Customer), ("status", Status), ("items", _products.Count),
+        ("productsPrice", ProductsPrice.Value));
+
+    public static OrderSnapshot Parse(string text) => TryParse(text, out var snapshot)
+        ? snapshot!
+        : throw new FormatException("Неверное строковое представление Order.");
+
+    public static bool TryParse(string? text, out OrderSnapshot? snapshot)
+    {
+        snapshot = null;
+        if (!EntityText.TryRead(text, "Order", out var fields)
+            || !int.TryParse(fields.GetValueOrDefault("id"), System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var id)
+            || !fields.TryGetValue("customer", out var customer)
+            || !fields.TryGetValue("status", out var status)
+            || !int.TryParse(fields.GetValueOrDefault("items"), System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var items)
+            || !decimal.TryParse(fields.GetValueOrDefault("productsPrice"), System.Globalization.NumberStyles.Number, System.Globalization.CultureInfo.InvariantCulture, out var price))
+        {
+            return false;
+        }
+
+        snapshot = new OrderSnapshot(id, customer, status, items, price);
+        return true;
+    }
 
     private static bool CanChangeStatus(OrderStatus current, OrderStatus next) =>
         (current, next) switch
