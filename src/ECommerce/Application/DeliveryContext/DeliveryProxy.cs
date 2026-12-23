@@ -9,10 +9,13 @@ public class DeliveryProxy : IDelivery
     private readonly Dictionary<DeliveryCacheKey, bool> _availabilityCache = [];
     private IDelivery _realDelivery;
 
-    public DeliveryProxy(IDelivery realDelivery)
+    public IDeliveryRequestLog RequestLog { get; }
+
+    public DeliveryProxy(IDelivery realDelivery, IDeliveryRequestLog? requestLog = null)
     {
         ArgumentNullException.ThrowIfNull(realDelivery);
         _realDelivery = realDelivery;
+        RequestLog = requestLog ?? new InMemoryDeliveryRequestLog();
     }
 
     public IDelivery RealDelivery
@@ -34,14 +37,25 @@ public class DeliveryProxy : IDelivery
         ArgumentNullException.ThrowIfNull(order);
         var key = CreateCacheKey(order);
 
+        if (!IsAvailable(order))
+        {
+            var reason = string.Equals(RealDelivery.Region, order.Region, StringComparison.OrdinalIgnoreCase)
+                ? "The delivery strategy rejected the order, for example because of its weight."
+                : $"Delivery serves region '{RealDelivery.Region}', not '{order.Region}'.";
+            RecordRequest(order, DeliveryRequestOutcome.Unavailable, null, reason);
+            throw new DeliveryUnavailableException(order.Id, RealDelivery.GetType().Name, reason);
+        }
+
         if (_costCache.TryGetValue(key, out var cachedCost))
         {
+            RecordRequest(order, DeliveryRequestOutcome.CacheHit, cachedCost, null);
             return cachedCost;
         }
 
         var cost = RealDelivery.GetCost(order);
         RemoveStaleEntries(_costCache, key);
         _costCache[key] = cost;
+        RecordRequest(order, DeliveryRequestOutcome.Calculated, cost, null);
 
         return cost;
     }
@@ -79,6 +93,20 @@ public class DeliveryProxy : IDelivery
         $"\nEstimatedTime: {GetEstimatedTime()}" +
         $"\nIsAvailable: {IsAvailable(order)}";
 
+    private void RecordRequest(
+        Order order,
+        DeliveryRequestOutcome outcome,
+        Price? cost,
+        string? reason) => RequestLog.Record(new DeliveryRequestLogEntry(
+            order.Id,
+            RealDelivery.GetType().Name,
+            outcome,
+            order.TotalWeight.Kilograms,
+            order.Region,
+            cost,
+            reason,
+            DateTimeOffset.UtcNow));
+
     private DeliveryCacheKey CreateCacheKey(Order order) => new(
         order.Id,
         RealDelivery.GetType(),
@@ -100,8 +128,8 @@ public class DeliveryProxy : IDelivery
         }
     }
 
-    private readonly record struct DeliveryCacheKey(
-        OrderId OrderId,
+    private readonly record struct DeliveryCacheKey
+        (OrderId OrderId,
         Type DeliveryType,
         string Region,
         decimal WeightKilograms,

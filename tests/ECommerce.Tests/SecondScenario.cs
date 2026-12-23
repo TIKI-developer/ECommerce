@@ -1,5 +1,5 @@
 ﻿using ECommerce.Application.DeliveryContext;
-using ECommerce.Application.DiscountContext;
+using ECommerce.Application.DiscountContext.Discounts;
 using ECommerce.Application.OrderContext;
 using ECommerce.Application.OrderContext.Events;
 using ECommerce.Application.ProductContext;
@@ -15,6 +15,7 @@ namespace ECommerce.Tests
             Console.WriteLine("=== Сценарий 2: интеграция заказов ===\n");
 
             var manager = OrderManager.Create(maxActiveOrders: 5);
+            var deliveryLog = new InMemoryDeliveryRequestLog();
 
             Console.WriteLine("--- Подготовка данных ---");
             var laptopType = ProductType.Create("Laptop", Weight.FromKilograms(2.5m), Price.Create(60000));
@@ -28,7 +29,8 @@ namespace ECommerce.Tests
                 ProductItem.Create(ProductId.Create(), Quantity.Create(2), Price.Create(30000), phoneType),
             };
             var order1 = manager.CreateOrder("Alice", products,
-                new CourierDeliver("Moscow"), region: "Moscow");
+                new CourierDeliver("Moscow"), region: "Moscow", requestLog: deliveryLog);
+            var clone = order1.Clone();
             Console.WriteLine($"  Заказ {order1.Id}: вес={order1.TotalWeight}, " +
                               $"товары={order1.ProductsPrice}, доставка={order1.DeliveryPrice}, " +
                               $"итого={order1.TotalPrice}");
@@ -47,6 +49,21 @@ namespace ECommerce.Tests
 
             order1.SetDelivery(new PostDelivery("SPb"));
             Console.WriteLine($"  Доставка из Санкт-Петербурга для заказа из Москвы: {proxy.IsAvailable(order1)}");
+            try
+            {
+                proxy.GetCost(order1);
+            }
+            catch (DeliveryUnavailableException exception)
+            {
+                Console.WriteLine($"  Запрос цены отказан с причиной: {exception.Message}");
+            }
+
+            order1.SetDelivery(new PostDelivery("Moscow"));
+            Console.WriteLine("  Журнал запросов доставки:");
+            foreach (var entry in deliveryLog.Entries)
+            {
+                Console.WriteLine($"    {entry.Outcome}: {entry.DeliveryStrategy}, cost={entry.Cost?.ToString() ?? "—"}");
+            }
 
             Console.WriteLine("\n--- 3. Изменение статуса заказа ---");
             var observer = new StatusObserver();
@@ -54,6 +71,16 @@ namespace ECommerce.Tests
             Console.WriteLine($"  До оплаты: активных заказов={manager.ActiveOrderCount}, оборот={manager.Turnover}");
             order1.Status = OrderStatus.Paid;
             Console.WriteLine($"  После оплаты: активных заказов={manager.ActiveOrderCount}, оборот={manager.Turnover}");
+            var paidTotal = order1.TotalPrice;
+            try
+            {
+                order1.AddItem(products[0]);
+            }
+            catch (InvalidOperationException exception)
+            {
+                Console.WriteLine($"  Изменение оплаченного заказа запрещено: {exception.Message}");
+            }
+            Console.WriteLine($"  Оплаченная сумма осталась прежней: {order1.TotalPrice == paidTotal}");
             var turnoverAfterPayment = manager.Turnover;
             order1.Status = OrderStatus.Paid;
             Console.WriteLine($"  Повторная оплата не изменила оборот: {manager.Turnover == turnoverAfterPayment}");
@@ -112,7 +139,6 @@ namespace ECommerce.Tests
 
             Console.WriteLine("\n--- Дополнительно. Копирование заказа ---");
             Console.WriteLine($"  Исходный заказ: ID={order1.Id}, позиций={order1.Items.Count}, итого={order1.TotalPrice}");
-            var clone = (Order)order1.Clone();
             Console.WriteLine($"  Копия заказа: ID={clone.Id}, позиций={clone.Items.Count}, итого={clone.TotalPrice}");
 
             clone.AddItem(ProductItem.Create(ProductId.Create(), Quantity.Create(1), Price.Create(0), giftType));

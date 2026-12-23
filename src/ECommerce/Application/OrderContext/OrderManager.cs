@@ -95,7 +95,8 @@ public class OrderManager : IObserverCustom<OrderStatusChanged>
     public Order CreateOrder(string customer,
                              ICollection<ProductItem> products,
                              IDelivery delivery,
-                             string region = "Default")
+                             string region = "Default",
+                             IDeliveryRequestLog? requestLog = null)
     {
         if (_activeOrderCount >= _maxActiveOrders)
         {
@@ -103,7 +104,7 @@ public class OrderManager : IObserverCustom<OrderStatusChanged>
                 $"Max active orders ({_maxActiveOrders}) reached");
         }
 
-        var order = Order.Create(customer, products, delivery, region);
+        var order = Order.Create(customer, products, delivery, region, requestLog);
         order.Subscribe(this);
         _orders.Add(order);
         _lastStatuses.Add(order.Id, order.Status);

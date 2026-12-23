@@ -1,5 +1,6 @@
 ﻿using ECommerce.Application.DeliveryContext;
 using ECommerce.Application.DiscountContext;
+using ECommerce.Application.DiscountContext.Discounts;
 using ECommerce.Application.OrderContext.Events;
 using ECommerce.Core.Interfaces;
 using ECommerce.Shared.ValueObjects;
@@ -13,6 +14,7 @@ public class Order : IObservableCustom<OrderStatusChanged>
     private OrderStatus _orderStatus;
     private readonly List<IDiscount> _discounts;
     private readonly ICollection<IObserverCustom<OrderStatusChanged>> _observers;
+    private DiscountCalculation? _paidCalculation;
 
     public OrderId Id { get; }
     public string Customer { get; }
@@ -28,6 +30,7 @@ public class Order : IObservableCustom<OrderStatusChanged>
         set
         {
             ArgumentNullException.ThrowIfNull(value);
+            EnsureEditable();
             _delivery.RealDelivery = value;
         }
     }
@@ -49,6 +52,11 @@ public class Order : IObservableCustom<OrderStatusChanged>
             }
 
             var previousStatus = _orderStatus;
+            if (value == OrderStatus.Paid)
+            {
+                _paidCalculation = CalculateDiscounts();
+            }
+
             _orderStatus = value;
             Notify(new OrderStatusChanged
             {
@@ -59,29 +67,25 @@ public class Order : IObservableCustom<OrderStatusChanged>
             });
         }
     }
-
     public Weight TotalWeight => Weight.FromKilograms(
         _products.Sum(p => p.Weight.Kilograms * p.Quantity.Value));
-
-    public Price ProductsPrice => CalculateProductsPrice();
-
-    public Price DeliveryPrice => CalculateDiscounts().DeliveryPrice;
-
-    public Price TotalPrice => CalculateDiscounts().TotalPrice;
-
-    public Price Cashback => CalculateDiscounts().Cashback;
+    public Price ProductsPrice => _paidCalculation?.ProductsPrice ?? CalculateProductsPrice();
+    public Price DeliveryPrice => _paidCalculation?.DeliveryPrice ?? CalculateDiscounts().DeliveryPrice;
+    public Price TotalPrice => _paidCalculation?.TotalPrice ?? CalculateDiscounts().TotalPrice;
+    public Price Cashback => _paidCalculation?.Cashback ?? CalculateDiscounts().Cashback;
 
     private Order(OrderId id,
                   string customer,
                   string region,
                   ICollection<ProductItem> products,
-                  IDelivery delivery)
+                  IDelivery delivery,
+                  IDeliveryRequestLog? requestLog = null)
     {
         Id = id;
         Customer = customer;
         Region = region;
         _products = [.. products.Select(product => product.Clone())];
-        _delivery = new DeliveryProxy(delivery);
+        _delivery = new DeliveryProxy(delivery, requestLog);
         _orderStatus = OrderStatus.Pending;
         CreatedAt = DateTimeOffset.UtcNow;
         _discounts = [];
@@ -120,8 +124,9 @@ public class Order : IObservableCustom<OrderStatusChanged>
         Region = other.Region;
         CreatedAt = other.CreatedAt;
         _products = [.. other._products.Select(product => product.Clone())];
-        _delivery = new DeliveryProxy(other._delivery.RealDelivery);
+        _delivery = new DeliveryProxy(other._delivery.RealDelivery, other._delivery.RequestLog);
         _orderStatus = other._orderStatus;
+        _paidCalculation = other._paidCalculation;
         _discounts = [.. other._discounts];
         _observers = [];
     }
@@ -131,7 +136,8 @@ public class Order : IObservableCustom<OrderStatusChanged>
     public static Order Create(string customer,
                                ICollection<ProductItem> products,
                                IDelivery delivery,
-                               string region = "Default")
+                               string region = "Default",
+                               IDeliveryRequestLog? requestLog = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(customer);
         ArgumentException.ThrowIfNullOrWhiteSpace(region);
@@ -148,32 +154,63 @@ public class Order : IObservableCustom<OrderStatusChanged>
             throw new ArgumentException("Заказ не может содержать пустую позицию.", nameof(products));
         }
 
-        return new Order(OrderId.Create(), customer, region, products, delivery);
-    }
-
-    public bool RegisterDiscount(IDiscount discount)
-    {
-        ArgumentNullException.ThrowIfNull(discount);
-
-        if (_discounts.Contains(discount))
-        {
-            return false;
-        }
-
-        _discounts.Add(discount);
-        return true;
+        return new Order(OrderId.Create(), customer, region, products, delivery, requestLog);
     }
 
     public void AddItem(ProductItem product)
     {
         ArgumentNullException.ThrowIfNull(product);
+        EnsureEditable();
         _products.Add(product.Clone());
     }
 
     public void RemoveItem(ProductItem product)
     {
         ArgumentNullException.ThrowIfNull(product);
+        EnsureEditable();
         _products.RemoveAll(existing => existing.Id == product.Id);
+    }
+    
+    public void SetDelivery(IDelivery delivery)
+    {
+        Delivery = delivery;
+    }
+
+    public bool RegisterDiscount(IDiscount discount)
+    {
+        ArgumentNullException.ThrowIfNull(discount);
+        EnsureEditable();
+
+        if (_discounts.Contains(discount))
+            return false;
+
+        if (discount is GiftDiscount giftDiscount)
+        {
+            AddItem(giftDiscount.Gift);
+        }
+
+        _discounts.Add(discount);
+
+        return true;
+    }
+
+    public bool RemoveDiscount(IDiscount discount)
+    {
+        ArgumentNullException.ThrowIfNull(discount);
+        EnsureEditable();
+
+        if (!_discounts.Contains(discount))
+        {
+            return false;
+        }
+
+        if (discount is GiftDiscount giftDiscount)
+        {
+            _products.RemoveAll(item =>
+                item.Id == giftDiscount.GiftId);
+        }
+
+        return _discounts.Remove(discount);
     }
 
     public void Subscribe(IObserverCustom<OrderStatusChanged> observer)
@@ -184,6 +221,7 @@ public class Order : IObservableCustom<OrderStatusChanged>
             _observers.Add(observer);
         }
     }
+
     public void Unsubscribe(IObserverCustom<OrderStatusChanged> observer) => _observers.Remove(observer);
 
     public void Notify(OrderStatusChanged @event)
@@ -207,14 +245,15 @@ public class Order : IObservableCustom<OrderStatusChanged>
         }
     }
 
-    public void SetDelivery(IDelivery delivery)
+    public void ApplyDiscount(IDiscount discount)
     {
-        Delivery = delivery;
+        RegisterDiscount(discount);
     }
 
     public static Order operator +(Order order, IDiscount discount)
     {
-        discount.Apply(order);
+        order.ApplyDiscount(discount);
+
         return order;
     }
 
@@ -239,18 +278,27 @@ public class Order : IObservableCustom<OrderStatusChanged>
             _ => false
         };
 
+    private void EnsureEditable()
+    {
+        if (_orderStatus != OrderStatus.Pending)
+        {
+            throw new InvalidOperationException(
+                $"Заказ нельзя изменять в статусе {_orderStatus}; редактирование разрешено только в Pending.");
+        }
+    }
+
     private DiscountCalculation CalculateDiscounts()
     {
         var productsPrice = CalculateRawProductsPrice();
 
-        return ApplyDiscountStrategies(
-            new DiscountCalculation(productsPrice, _delivery.GetCost(this)));
+        return ApplyDiscounts(new DiscountCalculation(productsPrice, _delivery.GetCost(this)));
     }
 
     private Price CalculateProductsPrice()
     {
         var productsPrice = CalculateRawProductsPrice();
-        return ApplyDiscountStrategies(
+
+        return ApplyDiscounts(
             new DiscountCalculation(productsPrice, Price.Create(0, productsPrice.Currency)))
             .ProductsPrice;
     }
@@ -266,11 +314,11 @@ public class Order : IObservableCustom<OrderStatusChanged>
             .Aggregate((left, right) => left + right);
     }
 
-    private DiscountCalculation ApplyDiscountStrategies(DiscountCalculation calculation)
+    private DiscountCalculation ApplyDiscounts(DiscountCalculation calculation)
     {
         foreach (var discount in _discounts)
         {
-            calculation = discount.Apply(calculation);
+            calculation = discount.Apply(this, calculation);
         }
 
         return calculation;
