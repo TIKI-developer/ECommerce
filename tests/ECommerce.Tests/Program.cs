@@ -5,7 +5,9 @@
         static void Main(string[] args)
         {
             FirstScenario firstScenario = new FirstScenario();
-            firstScenario.Run();
+            SecondScenario secondScenario = new SecondScenario();
+            //firstScenario.Run();
+            secondScenario.Run();
         }
     }
 }
