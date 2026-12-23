@@ -1,4 +1,4 @@
-﻿namespace ECommerce.Tests
+namespace ECommerce.Tests
 {
     internal class Program
     {
@@ -6,8 +6,9 @@
         {
             FirstScenario firstScenario = new FirstScenario();
             SecondScenario secondScenario = new SecondScenario();
-            //firstScenario.Run();
+            firstScenario.Run();
             secondScenario.Run();
+            new ThirdScenario().Run();
         }
     }
 }

@@ -1,4 +1,5 @@
 <Solution>
   <Project Path="tests/ECommerce.Tests/ECommerce.Tests.csproj" />
+  <Project Path="src/ECommerce.Cli/ECommerce.Cli.csproj" Id="b8394857-7adf-498c-8dfe-b0e2da685087" />
   <Project Path="src/ECommerce/ECommerce.csproj" />
 </Solution>

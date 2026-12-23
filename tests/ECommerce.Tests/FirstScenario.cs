@@ -1,8 +1,6 @@
-﻿using ECommerce.Application.ProductContext;
-using ECommerce.Application.ProductContext.Dto;
-using ECommerce.Application.ProductContext.Factories;
-using ECommerce.Application.WarehouseContext;
-using ECommerce.Shared.ValueObjects;
+﻿using ECommerce.Domain.ProductContext;
+using ECommerce.Domain.Shared.ValueObjects;
+using ECommerce.Domain.WarehouseContext;
 
 namespace ECommerce.Tests
 {
@@ -144,7 +142,7 @@ namespace ECommerce.Tests
                 ExpirationDate = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(10)),
                 FatPercentage = 3.2m,
                 IsLactoseFree = false,
-                RequiresRefrigeration = true 
+                RequiresRefrigeration = true
             });
 
             var lactoseFreeMilk = milkFactory.CreateProduct(new CreateMilkDto

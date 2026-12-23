@@ -1,10 +1,9 @@
-﻿using ECommerce.Application.DeliveryContext;
-using ECommerce.Application.DiscountContext.Discounts;
-using ECommerce.Application.OrderContext;
-using ECommerce.Application.OrderContext.Events;
-using ECommerce.Application.ProductContext;
-using ECommerce.Core.Interfaces;
-using ECommerce.Shared.ValueObjects;
+﻿using ECommerce.Core.Interfaces;
+using ECommerce.Domain.DeliveryContext;
+using ECommerce.Domain.OrderContext;
+using ECommerce.Domain.OrderContext.Events;
+using ECommerce.Domain.ProductContext;
+using ECommerce.Domain.Shared.ValueObjects;
 
 namespace ECommerce.Tests
 {
