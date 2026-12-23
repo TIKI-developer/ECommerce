@@ -1,4 +1,5 @@
-﻿using ECommerce.Domain.Shared.ValueObjects;
+using ECommerce.Core.Text;
+using ECommerce.Domain.Shared.ValueObjects;
 
 namespace ECommerce.Domain.ProductContext;
 
@@ -59,12 +60,29 @@ public abstract class Product
 
     public abstract Product Clone();
 
-    public override string ToString()
+    public override string ToString() => EntityText.Format("Product",
+        ("type", GetType().Name), ("id", Id), ("name", Name), ("price", Price.Value),
+        ("quantity", Quantity.Value), ("weightKg", Weight.Kilograms));
+
+    public static ProductSnapshot Parse(string text) => TryParse(text, out var snapshot)
+        ? snapshot!
+        : throw new FormatException("Неверное строковое представление Product.");
+
+    public static bool TryParse(string? text, out ProductSnapshot? snapshot)
     {
-        return $"Id: {Id}\n" +
-               $"Name: {Name}\n" +
-               $"Price: {Price}\n" +
-               $"Quantity: {Quantity}\n" +
-               $"Weight: {Weight}";
+        snapshot = null;
+        if (!EntityText.TryRead(text, "Product", out var fields)
+            || !int.TryParse(fields.GetValueOrDefault("id"), System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var id)
+            || !fields.TryGetValue("type", out var type)
+            || !fields.TryGetValue("name", out var name)
+            || !decimal.TryParse(fields.GetValueOrDefault("price"), System.Globalization.NumberStyles.Number, System.Globalization.CultureInfo.InvariantCulture, out var price)
+            || !int.TryParse(fields.GetValueOrDefault("quantity"), System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var quantity)
+            || !decimal.TryParse(fields.GetValueOrDefault("weightKg"), System.Globalization.NumberStyles.Number, System.Globalization.CultureInfo.InvariantCulture, out var weight))
+        {
+            return false;
+        }
+
+        snapshot = new ProductSnapshot(id, type, name, price, quantity, weight);
+        return true;
     }
 }

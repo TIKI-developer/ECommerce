@@ -14,16 +14,18 @@ public sealed class ShopMediator
 {
     private readonly WarehouseRegistry _warehouses;
     private readonly OrderManager _orders;
+    private readonly PriceManager _prices;
 
     // Резервы ещё не отправленных заказов.
     private readonly Dictionary<OrderId, IReadOnlyList<OrderLineRequest>> _reservations = [];
 
-    public ShopMediator(WarehouseRegistry warehouses, OrderManager orders)
+    public ShopMediator(WarehouseRegistry warehouses, OrderManager orders, PriceManager prices)
     {
         ArgumentNullException.ThrowIfNull(warehouses);
         ArgumentNullException.ThrowIfNull(orders);
         _warehouses = warehouses;
         _orders = orders;
+        _prices = prices;
     }
 
     public void AddProduct(Product product) => _warehouses.Main.AddProduct(product);
@@ -44,7 +46,7 @@ public sealed class ShopMediator
     }
 
     public void ChangePrice(ProductId id, Price price) =>
-        UpdateProduct(id, product => product.SetPrice(price));
+        _prices.ChangePrice(_warehouses.FindOwner(id), id, price);
 
     public void ChangeQuantity(ProductId id, int delta)
     {
@@ -53,17 +55,16 @@ public sealed class ShopMediator
             throw new ArgumentOutOfRangeException(nameof(delta), "Изменение остатка не может быть нулевым.");
         }
 
-        UpdateProduct(id, product =>
+        // Резерв уже списан из остатка, поэтому изменение свободного остатка его не затрагивает.
+        var warehouse = _warehouses.FindOwner(id);
+        if (delta > 0)
         {
-            if (delta > 0)
-            {
-                product.IncreaseQuantity(delta);
-            }
-            else
-            {
-                product.DecreaseQuantity(checked(-delta));
-            }
-        });
+            warehouse.Receive(id, delta);
+        }
+        else
+        {
+            warehouse.WriteOff(id, checked(-delta));
+        }
     }
 
     public Order CreateOrder(string customer,
@@ -90,7 +91,7 @@ public sealed class ShopMediator
         _orders.Register(order);
         foreach (var line in lines)
         {
-            ChangeQuantity(line.ProductId, -line.Quantity);
+            _warehouses.Main.Reserve(line.ProductId, line.Quantity);
         }
 
         _reservations.Add(order.Id, [.. lines]);
@@ -127,11 +128,18 @@ public sealed class ShopMediator
         (order.Delivery as DeliveryProxy)?.Invalidate();
         if (!order.Delivery.IsAvailable(order))
         {
-            throw new InvalidOperationException("Доставка недоступна, заказ не отправлен.");
+            throw new InvalidOperationException($"Доставка недоступна, заказ {id} не отправлен.");
         }
 
         order.Status = OrderStatus.Shipped;
-        _reservations.Remove(id);
+        if (_reservations.Remove(id, out var shipped))
+        {
+            foreach (var line in shipped)
+            {
+                _warehouses.Main.ConfirmShipment(line.ProductId, line.Quantity);
+            }
+        }
+
         return true;
     }
 
@@ -172,7 +180,7 @@ public sealed class ShopMediator
         {
             foreach (var line in lines)
             {
-                ChangeQuantity(line.ProductId, line.Quantity);
+                _warehouses.Main.Release(line.ProductId, line.Quantity);
             }
         }
 
@@ -205,7 +213,7 @@ public sealed class ShopMediator
             if (product.Quantity.Value < line.Quantity)
             {
                 throw new InvalidOperationException(
-                    $"Недостаточно товара {product.Id}: доступно {product.Quantity}, требуется {line.Quantity}.");
+                    $"Недостаточно товара {product.Name} (ID {product.Id}): доступно {product.Quantity}, требуется {line.Quantity}.");
             }
 
             var type = ProductType.Create(product.GetType().Name, product.Weight, product.Price);
@@ -213,15 +221,6 @@ public sealed class ShopMediator
         }
 
         return items;
-    }
-
-    // Склад отдаёт копии товаров, поэтому изменённую копию нужно вернуть обратно.
-    private void UpdateProduct(ProductId id, Action<Product> change)
-    {
-        var warehouse = _warehouses.FindOwner(id);
-        var product = warehouse.FindById(id)!;
-        change(product);
-        warehouse.UpdateProduct(product);
     }
 
     private void EnsureNotReserved(ProductId id)

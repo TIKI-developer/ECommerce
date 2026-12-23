@@ -20,6 +20,12 @@ public sealed class HelpCommand : IShopCommand
           deliver order <orderId>
           cancel order <orderId>
 
+        Логирование:
+          set_logger <console|null>
+          set_logger file <имя файла>
+          set_format <text|json|csv>
+          status
+
         Просмотр:
           show products
           show warehouse <имя>

@@ -1,3 +1,4 @@
+using ECommerce.Core.Interfaces;
 using ECommerce.Domain.ProductContext;
 using ECommerce.Domain.WarehouseContext;
 
@@ -17,7 +18,19 @@ public sealed class WarehouseRegistry
         _warehouses.Add(MainName, main);
     }
 
+    private ILogger? _logger;
+
     public Warehouse Main { get; }
+
+    /// <summary>Подключает журнал ко всем существующим и будущим складам.</summary>
+    public void AttachLogger(ILogger logger)
+    {
+        _logger = logger;
+        foreach (var (name, warehouse) in _warehouses)
+        {
+            warehouse.AttachLogger(logger, name);
+        }
+    }
 
     public IEnumerable<string> Names => _warehouses.Keys;
 
@@ -29,7 +42,13 @@ public sealed class WarehouseRegistry
             throw new InvalidOperationException($"Склад '{name}' уже существует.");
         }
 
-        _warehouses.Add(name, Warehouse.Create([], capacity));
+        var warehouse = Warehouse.Create([], capacity);
+        if (_logger is not null)
+        {
+            warehouse.AttachLogger(_logger, name);
+        }
+
+        _warehouses.Add(name, warehouse);
     }
 
     public Warehouse Get(string name) =>

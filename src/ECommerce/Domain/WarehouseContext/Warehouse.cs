@@ -1,4 +1,7 @@
-﻿using ECommerce.Domain.ProductContext;
+using ECommerce.Core.Interfaces;
+using ECommerce.Core.Logging;
+using ECommerce.Core.Text;
+using ECommerce.Domain.ProductContext;
 using ECommerce.Domain.Shared.ValueObjects;
 using System.Collections;
 
@@ -8,6 +11,9 @@ public class Warehouse : IEnumerable<Product>
 {
     private readonly List<Product> _products;
     private readonly int _maxSize;
+    private ILogger? _logger;
+
+    public string Name { get; private set; } = "main";
 
     public IReadOnlyList<Product> Products =>
         _products.Select(product => product.Clone()).ToList();
@@ -52,6 +58,7 @@ public class Warehouse : IEnumerable<Product>
         }
 
         _products.Add(product.Clone());
+        LogOperation($"added {product}");
     }
 
     public void RemoveById(ProductId id)
@@ -60,6 +67,7 @@ public class Warehouse : IEnumerable<Product>
             ?? throw new KeyNotFoundException($"Товар с идентификатором {id} не найден.");
 
         _products.Remove(product);
+        LogOperation($"removed {product}");
     }
 
     public void RemoveByIndex(int index)
@@ -69,6 +77,7 @@ public class Warehouse : IEnumerable<Product>
 
         var product = _products[index];
         _products.RemoveAt(index);
+        LogOperation($"removed {product}");
     }
 
     public Product? FindById(ProductId id)
@@ -87,6 +96,7 @@ public class Warehouse : IEnumerable<Product>
         }
 
         _products[index] = product.Clone();
+        LogOperation($"updated {product}");
     }
 
     public ICollection<Product> FindByPrice(Price minPrice, Price maxPrice)
@@ -133,6 +143,7 @@ public class Warehouse : IEnumerable<Product>
         var transferredProduct = product.Clone();
         _products.Remove(product);
         other._products.Add(transferredProduct);
+        LogOperation($"moved {transferredProduct.Name} to warehouse {other.Name}");
     }
 
     public Product Begin()
@@ -163,10 +174,69 @@ public class Warehouse : IEnumerable<Product>
         return new Warehouse(this);
     }
 
-    public override string ToString() =>
-        $"{GetType().Name}\n" +
-        $"CurrentSize: {CurrentSize}\n" +
-        $"MaxSize: {MaxSize}\n";
+    public override string ToString() => EntityText.Format("Warehouse",
+        ("name", Name), ("size", CurrentSize), ("capacity", MaxSize));
+
+    public static WarehouseSnapshot Parse(string text) => TryParse(text, out var snapshot)
+        ? snapshot!
+        : throw new FormatException("Неверное строковое представление Warehouse.");
+
+    public static bool TryParse(string? text, out WarehouseSnapshot? snapshot)
+    {
+        snapshot = null;
+        if (!EntityText.TryRead(text, "Warehouse", out var fields)
+            || !fields.TryGetValue("name", out var name)
+            || !int.TryParse(fields.GetValueOrDefault("size"), System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var size)
+            || !int.TryParse(fields.GetValueOrDefault("capacity"), System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var capacity))
+        {
+            return false;
+        }
+
+        snapshot = new WarehouseSnapshot(name, size, capacity);
+        return true;
+    }
+
+    /// <summary>Подключает журнал операций склада.</summary>
+    public void AttachLogger(ILogger logger, string name)
+    {
+        ArgumentNullException.ThrowIfNull(logger);
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        _logger = logger;
+        Name = name;
+    }
+
+    public void Receive(ProductId id, int amount) =>
+        ChangeStock(id, product => product.IncreaseQuantity(amount), $"received {amount} units of");
+
+    public void WriteOff(ProductId id, int amount) =>
+        ChangeStock(id, product => product.DecreaseQuantity(amount), $"written off {amount} units of");
+
+    public void Reserve(ProductId id, int amount) =>
+        ChangeStock(id, product => product.DecreaseQuantity(amount), $"reserved {amount} units of");
+
+    public void Release(ProductId id, int amount) =>
+        ChangeStock(id, product => product.IncreaseQuantity(amount), $"released {amount} units of");
+
+    /// <summary>Фиксирует отгрузку: остаток уже списан при резервировании.</summary>
+    public void ConfirmShipment(ProductId id, int amount) =>
+        LogOperation($"shipped {amount} units of {Require(id).Name}");
+
+    public void LogStock() => LogOperation(
+        "stock: " + string.Join(", ", _products.Select(product => $"{product.Name}={product.Quantity}")));
+
+    private void ChangeStock(ProductId id, Action<Product> change, string operation)
+    {
+        var product = Require(id);
+        change(product);
+        LogOperation($"{operation} {product.Name}; {product}");
+    }
+
+    private Product Require(ProductId id) =>
+        _products.FirstOrDefault(product => product.Id == id)
+        ?? throw new KeyNotFoundException($"Товар с идентификатором {id} не найден.");
+
+    private void LogOperation(string message) =>
+        _logger?.Log(LogEvent.Info("WAREHOUSE", $"warehouse {Name}: {message}"));
 
     private static void ValidateProducts(ICollection<Product> products, int maxSize)
     {

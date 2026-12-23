@@ -8,5 +8,6 @@ public static class CommandChain
     public static ShopCommandParser CreateParser() => new(HandlerChain.Build(
         new ProductInputHandler(),
         new OrderInputHandler(),
+        new LoggingInputHandler(),
         new InformationInputHandler()));
 }
