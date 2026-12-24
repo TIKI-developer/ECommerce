@@ -16,6 +16,7 @@ public class Order : IObservableCustom<OrderStatusChanged>
     private readonly List<IDiscount> _discounts;
     private readonly ICollection<IObserverCustom<OrderStatusChanged>> _observers;
     private DiscountCalculation? _paidCalculation;
+    private OrderPaymentSnapshot? _paymentSnapshot;
 
     public OrderId Id { get; }
     public string Customer { get; }
@@ -56,6 +57,7 @@ public class Order : IObservableCustom<OrderStatusChanged>
             if (value == OrderStatus.Paid)
             {
                 _paidCalculation = CalculateDiscounts();
+                _paymentSnapshot = null;
             }
 
             _orderStatus = value;
@@ -70,10 +72,18 @@ public class Order : IObservableCustom<OrderStatusChanged>
     }
     public Weight TotalWeight => Weight.FromKilograms(
         _products.Sum(p => p.Weight.Kilograms * p.Quantity.Value));
-    public Price ProductsPrice => _paidCalculation?.ProductsPrice ?? CalculateProductsPrice();
-    public Price DeliveryPrice => _paidCalculation?.DeliveryPrice ?? CalculateDiscounts().DeliveryPrice;
-    public Price TotalPrice => _paidCalculation?.TotalPrice ?? CalculateDiscounts().TotalPrice;
-    public Price Cashback => _paidCalculation?.Cashback ?? CalculateDiscounts().Cashback;
+    public Price ProductsPrice => _paymentSnapshot?.ProductsPrice ?? _paidCalculation?.ProductsPrice ?? CalculateProductsPrice();
+    public Price DeliveryPrice => _paymentSnapshot?.DeliveryPrice ?? _paidCalculation?.DeliveryPrice ?? CalculateDiscounts().DeliveryPrice;
+    public Price TotalPrice => _paymentSnapshot?.TotalPrice ?? _paidCalculation?.TotalPrice ?? CalculateDiscounts().TotalPrice;
+    public Price Cashback => _paymentSnapshot?.Cashback ?? _paidCalculation?.Cashback ?? CalculateDiscounts().Cashback;
+
+    internal OrderPaymentSnapshot? PaymentSnapshot => _paymentSnapshot ?? (_paidCalculation is { } calculation
+        ? new OrderPaymentSnapshot(
+            calculation.ProductsPrice,
+            calculation.DeliveryPrice,
+            calculation.TotalPrice,
+            calculation.Cashback)
+        : null);
 
     private Order(OrderId id,
                   string customer,
@@ -101,7 +111,8 @@ public class Order : IObservableCustom<OrderStatusChanged>
         IDelivery delivery,
         OrderStatus status,
         DateTimeOffset createdAt,
-        IEnumerable<IDiscount> discounts)
+        IEnumerable<IDiscount> discounts,
+        OrderPaymentSnapshot? paymentSnapshot = null)
     {
         ArgumentNullException.ThrowIfNull(discounts);
         if (!Enum.IsDefined(status))
@@ -112,7 +123,8 @@ public class Order : IObservableCustom<OrderStatusChanged>
         var order = new Order(id, customer, region, products, delivery)
         {
             _orderStatus = status,
-            CreatedAt = createdAt
+            CreatedAt = createdAt,
+            _paymentSnapshot = paymentSnapshot
         };
         order._discounts.AddRange(discounts);
         return order;
@@ -128,6 +140,7 @@ public class Order : IObservableCustom<OrderStatusChanged>
         _delivery = new DeliveryProxy(other._delivery.RealDelivery, other._delivery.RequestLog);
         _orderStatus = other._orderStatus;
         _paidCalculation = other._paidCalculation;
+        _paymentSnapshot = other._paymentSnapshot;
         _discounts = [.. other._discounts];
         _observers = [];
     }

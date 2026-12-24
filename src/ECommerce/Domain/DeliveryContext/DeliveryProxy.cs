@@ -119,7 +119,7 @@ public class DeliveryProxy : IDelivery
         RealDelivery.Region.ToUpperInvariant(),
         order.TotalWeight.Kilograms,
         order.ProductsPrice.Value,
-        string.Join('|', order.Items.Select(item =>
+        string.Join("|", order.Items.Select(item =>
             $"{item.Id.Value}:{item.Quantity.Value}:{item.TotalPrice.Value}:{item.Weight.Kilograms}:kg")));
 
     private static void RemoveStaleEntries<TValue>(

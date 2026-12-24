@@ -9,5 +9,6 @@ public static class CommandChain
         new ProductInputHandler(),
         new OrderInputHandler(),
         new LoggingInputHandler(),
+        new PersistenceInputHandler(),
         new InformationInputHandler()));
 }

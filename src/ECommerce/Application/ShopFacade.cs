@@ -1,5 +1,7 @@
 using System.Text;
 using ECommerce.Core.Logging;
+using ECommerce.Core.Interfaces;
+using ECommerce.Persistence;
 using ECommerce.Domain.DeliveryContext;
 using ECommerce.Domain.DiscountContext;
 using ECommerce.Domain.OrderContext;
@@ -10,11 +12,12 @@ using ECommerce.Domain.WarehouseContext;
 namespace ECommerce.Application;
 
 /// <summary>Фасад: единый прикладной вход. Правил торговли не содержит, только делегирует.</summary>
-public sealed class ShopFacade
+public sealed class ShopFacade : IObservableCustom<ShopStateRestored>
 {
-    private readonly WarehouseRegistry _warehouses;
-    private readonly OrderManager _orders;
-    private readonly ShopMediator _mediator;
+    private WarehouseRegistry _warehouses;
+    private OrderManager _orders;
+    private ShopMediator _mediator;
+    private readonly List<IObserverCustom<ShopStateRestored>> _observers = [];
 
     private readonly LoggingProxy _logger;
     private readonly ErrorHandler _errors;
@@ -34,6 +37,99 @@ public sealed class ShopFacade
 
     public Warehouse Warehouse => _warehouses.Main;
     public OrderManager Orders => _orders;
+    internal WarehouseRegistry Warehouses => _warehouses;
+    internal ShopMediator Mediator => _mediator;
+
+    /// <summary>Создаёт независимый снимок текущего состояния магазина.</summary>
+    public ShopMemento CreateMemento() => ShopSnapshotFactory.Capture(this);
+
+    /// <summary>Полностью заменяет состояние после предварительной проверки снимка.</summary>
+    public void Restore(ShopMemento memento)
+    {
+        ArgumentNullException.ThrowIfNull(memento);
+
+        // Новая модель строится отдельно. До её успешного создания рабочее состояние не меняется.
+        var restored = ShopStateBuilder.Restore(memento, _logger);
+        restored.Warehouses.AttachLogger(_logger);
+        restored.Orders.AttachLogger(_logger);
+
+        _warehouses = restored.Warehouses;
+        _orders = restored.Orders;
+        _mediator = restored.Mediator;
+
+        try
+        {
+            NotifyObservers();
+        }
+        catch (AggregateException exception)
+        {
+            _logger.Log(LogEvent.Error("RESTORE",
+                $"Состояние восстановлено, но не все подписчики обработали событие: {exception.Message}"));
+        }
+    }
+
+    public void SaveShop(string filename)
+    {
+        try
+        {
+            ShopSaver.Save(this, filename);
+            _logger.Log(LogEvent.Info("SAVE", $"Состояние магазина сохранено в '{filename}'."));
+        }
+        catch (Exception exception)
+        {
+            _logger.Log(LogEvent.Error("SAVE", $"Не удалось сохранить '{filename}': {exception.Message}"));
+            throw;
+        }
+    }
+
+    public void LoadShop(string filename)
+    {
+        try
+        {
+            var memento = ShopLoader.Load(filename);
+            Restore(memento);
+            _logger.Log(LogEvent.Info("LOAD", $"Состояние магазина загружено из '{filename}'."));
+        }
+        catch (Exception exception)
+        {
+            _logger.Log(LogEvent.Error("LOAD", $"Не удалось загрузить '{filename}': {exception.Message}"));
+            throw;
+        }
+    }
+
+    public void Subscribe(IObserverCustom<ShopStateRestored> observer)
+    {
+        ArgumentNullException.ThrowIfNull(observer);
+        if (!_observers.Contains(observer))
+        {
+            _observers.Add(observer);
+        }
+    }
+
+    public void Unsubscribe(IObserverCustom<ShopStateRestored> observer) => _observers.Remove(observer);
+
+    public void Notify(ShopStateRestored @event)
+    {
+        List<Exception>? errors = null;
+        foreach (var observer in _observers.ToArray())
+        {
+            try
+            {
+                observer.OnEvent(@event);
+            }
+            catch (Exception exception)
+            {
+                (errors ??= []).Add(exception);
+            }
+        }
+
+        if (errors is not null)
+        {
+            throw new AggregateException("Не удалось уведомить всех наблюдателей о восстановлении магазина.", errors);
+        }
+    }
+
+    public void NotifyObservers() => Notify(new ShopStateRestored(DateTimeOffset.UtcNow));
 
     public string Execute(IShopCommand command)
     {
