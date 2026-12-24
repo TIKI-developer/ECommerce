@@ -10,6 +10,7 @@ namespace ECommerce.Tests
             secondScenario.Run();
             new ThirdScenario().Run();
             new FourthScenario().Run();
+            new FifthScenario().Run();
         }
     }
 }

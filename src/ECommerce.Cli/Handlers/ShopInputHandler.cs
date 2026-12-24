@@ -11,7 +11,7 @@ public abstract class ShopInputHandler : Handler<CommandLine, IShopCommand>
 
     /// <summary>Пара "глагол объект" в нижнем регистре, например "add product".</summary>
     protected static string Action(CommandLine request) =>
-        string.Join(' ', request.Tokens.Take(2)).ToLowerInvariant();
+        string.Join(" ", request.Tokens.Take(2)).ToLowerInvariant();
 
     protected static string Verb(CommandLine request) => request.Verb.ToLowerInvariant();
 }

@@ -4,7 +4,7 @@ namespace ECommerce.Core.Logging;
 
 public sealed class CsvFormatter : ILogFormatter
 {
-    public string Format(LogEvent entry) => string.Join(';',
+    public string Format(LogEvent entry) => string.Join(";",
         entry.Timestamp.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss"),
         entry.Level.ToString().ToUpperInvariant(),
         Clean(entry.Source),

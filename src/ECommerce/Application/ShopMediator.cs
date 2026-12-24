@@ -187,6 +187,55 @@ public sealed class ShopMediator
         return true;
     }
 
+
+    internal IReadOnlyList<(int OrderId, int ProductId, int Quantity)> GetReservationSnapshot() =>
+        _reservations
+            .SelectMany(pair => pair.Value.Select(line => (
+                OrderId: pair.Key.Value,
+                ProductId: line.ProductId.Value,
+                Quantity: line.Quantity)))
+            .OrderBy(item => item.OrderId)
+            .ThenBy(item => item.ProductId)
+            .ToArray();
+
+    internal void RestoreReservations(IEnumerable<(int OrderId, int ProductId, int Quantity)> reservations)
+    {
+        ArgumentNullException.ThrowIfNull(reservations);
+        _reservations.Clear();
+
+        foreach (var reservation in reservations)
+        {
+            var orderId = OrderId.FromValue(reservation.OrderId);
+            var productId = new ProductId(reservation.ProductId);
+            if (reservation.Quantity <= 0)
+            {
+                throw new ArgumentException("Количество в резервировании должно быть положительным.", nameof(reservations));
+            }
+
+            var order = _orders.GetOrderById(orderId);
+            if (_warehouses.Main.FindById(productId) is null ||
+                order.Status is not (OrderStatus.Pending or OrderStatus.Paid) ||
+                !order.Items.Any(item => item.Id == productId && item.Quantity.Value == reservation.Quantity))
+            {
+                throw new ArgumentException("Резервирование не соответствует активному заказу.", nameof(reservations));
+            }
+
+            if (!_reservations.TryGetValue(orderId, out var current))
+            {
+                current = new List<OrderLineRequest>();
+                _reservations.Add(orderId, current);
+            }
+
+            if (current.Any(item => item.ProductId == productId))
+            {
+                throw new ArgumentException("Товар дважды указан в резервировании заказа.", nameof(reservations));
+            }
+
+            _reservations[orderId] = current.Append(
+                new OrderLineRequest(productId, reservation.Quantity)).ToArray();
+        }
+    }
+
     private List<ProductItem> BuildItems(IReadOnlyCollection<OrderLineRequest> lines)
     {
         if (lines.Count == 0)

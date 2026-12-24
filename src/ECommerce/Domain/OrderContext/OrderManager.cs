@@ -46,6 +46,95 @@ public class OrderManager : IObserverCustom<OrderStatusChanged>
         _logger = logger;
     }
 
+    internal void RestoreState(
+        IEnumerable<Order> orders,
+        decimal turnover,
+        IReadOnlyDictionary<string, decimal> customerBonuses,
+        IReadOnlyDictionary<int, decimal> paidAmounts,
+        IReadOnlyDictionary<int, decimal> paidCashbacks)
+    {
+        ArgumentNullException.ThrowIfNull(orders);
+        ArgumentNullException.ThrowIfNull(customerBonuses);
+        ArgumentNullException.ThrowIfNull(paidAmounts);
+        ArgumentNullException.ThrowIfNull(paidCashbacks);
+
+        if (turnover < 0)
+        {
+            throw new ArgumentException("Оборот магазина не может быть отрицательным.", nameof(turnover));
+        }
+
+        var restoredOrders = orders.ToList();
+        if (restoredOrders.Any(order => order is null) ||
+            restoredOrders.Select(order => order.Id).Distinct().Count() != restoredOrders.Count)
+        {
+            throw new ArgumentException("Список заказов содержит пустые или повторяющиеся записи.", nameof(orders));
+        }
+
+        var activeCount = restoredOrders.Count(order =>
+            order.Status is OrderStatus.Pending or OrderStatus.Paid or OrderStatus.Shipped);
+        if (activeCount > _maxActiveOrders)
+        {
+            throw new ArgumentException("Количество активных заказов превышает сохранённый лимит.", nameof(orders));
+        }
+
+        foreach (var (customer, amount) in customerBonuses)
+        {
+            if (string.IsNullOrWhiteSpace(customer) || amount < 0)
+            {
+                throw new ArgumentException("Снимок содержит некорректный баланс клиента.", nameof(customerBonuses));
+            }
+        }
+
+        if (!paidAmounts.Keys.Order().SequenceEqual(paidCashbacks.Keys.Order()) ||
+            paidAmounts.Any(pair => pair.Value < 0) || paidCashbacks.Any(pair => pair.Value < 0))
+        {
+            throw new ArgumentException("Финансовые данные заказов повреждены.");
+        }
+
+        var ordersById = restoredOrders.ToDictionary(order => order.Id.Value);
+        foreach (var orderId in paidAmounts.Keys)
+        {
+            if (!ordersById.TryGetValue(orderId, out var order) ||
+                order.Status is not (OrderStatus.Paid or OrderStatus.Shipped))
+            {
+                throw new ArgumentException("Оплата связана с отсутствующим или неоплаченным заказом.", nameof(paidAmounts));
+            }
+        }
+
+        _orders.Clear();
+        _customers.Clear();
+        _bonuses.Clear();
+        _lastStatuses.Clear();
+        _paidAmounts.Clear();
+        _paidCashbacks.Clear();
+
+        foreach (var order in restoredOrders)
+        {
+            order.Subscribe(this);
+            _orders.Add(order);
+            _lastStatuses.Add(order.Id, order.Status);
+            _customers.Add(order.Customer);
+        }
+
+        foreach (var pair in customerBonuses)
+        {
+            _bonuses.Add(pair.Key, pair.Value);
+        }
+
+        foreach (var pair in paidAmounts)
+        {
+            _paidAmounts.Add(OrderId.FromValue(pair.Key), pair.Value);
+        }
+
+        foreach (var pair in paidCashbacks)
+        {
+            _paidCashbacks.Add(OrderId.FromValue(pair.Key), pair.Value);
+        }
+
+        _activeOrderCount = activeCount;
+        _turnover = turnover;
+    }
+
     public void OnEvent(OrderStatusChanged orderStatusChangedEvent)
     {
         var order = GetOrderById(orderStatusChangedEvent.Id);
